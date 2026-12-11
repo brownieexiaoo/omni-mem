@@ -1,0 +1,25 @@
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.db
+*.bak
+*.tmp
+node_modules/
+__pycache__/
+.vscode/
+.idea/
+
+# Phase 2 本地遥测日志（全深度忽略，仅显式放行命名的合成演示夹具）
+telemetry/
+!demo/vault/telemetry/
+demo/vault/telemetry/*
+!demo/vault/telemetry/events-2026-12.jsonl
+
+# 本地生成的私有看板产物（含个人真相层数据，按需运行 scripts/build_dashboard.py 重建）
+/dashboard/index.html
+/dashboard/snapshot.json
