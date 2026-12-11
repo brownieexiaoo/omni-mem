@@ -11,17 +11,14 @@
 
 ---
 
-## 演示与离线看板
+## 演示与在线看板
 
 https://github.com/user-attachments/assets/f269aa51-6c89-4716-829b-053b9b3d63e9
 
 > 58 秒项目概览短片（1080p 有声）· 克隆仓库后也可直接用本地播放器打开 [`docs/omni-mem-promo.mp4`](docs/omni-mem-promo.mp4)。
 
-仓库内置了离线演示看板 [`dashboard/demo.html`](dashboard/demo.html)（基于脱敏的 30 天合成库 [`demo/vault/`](demo/vault/) 构建，零网络请求、无需启动后端）。
-
-> 注意：GitHub 网页端文件预览只会显示 `dashboard/demo.html` 的 HTML 源码而不会渲染页面；请克隆仓库后在本地浏览器打开，或通过 GitHub Pages 托管后在线查看。
-
-本地命令行打开：
+- **在线体验只读看板**：[https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html](https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html)（基于脱敏的 30 天合成库 [`demo/vault/`](demo/vault/) 构建，纯前端零后端请求）
+- **离线本地打开**：仓库内置同一份单文件 HTML [`dashboard/demo.html`](dashboard/demo.html)（GitHub 文件页仅展示源码，克隆后可直接在本地浏览器打开）：
 
 ```bash
 # macOS
