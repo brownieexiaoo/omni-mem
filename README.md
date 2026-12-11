@@ -13,9 +13,9 @@
 
 ## 演示与离线看板
 
-[![omni-mem 宣传短片（58 秒 · 1080p）](docs/omni-mem-promo-poster.png)](docs/omni-mem-promo.mp4)
+https://github.com/user-attachments/assets/f269aa51-6c89-4716-829b-053b9b3d63e9
 
-> **[观看完整 58 秒介绍短片（1080p 有声 MP4）](docs/omni-mem-promo.mp4)** · 克隆后可直接用本地播放器打开 `docs/omni-mem-promo.mp4`。
+> 58 秒项目概览短片（1080p 有声）· 克隆仓库后也可直接用本地播放器打开 [`docs/omni-mem-promo.mp4`](docs/omni-mem-promo.mp4)。
 
 仓库内置了离线演示看板 [`dashboard/demo.html`](dashboard/demo.html)（基于脱敏的 30 天合成库 [`demo/vault/`](demo/vault/) 构建，零网络请求、无需启动后端）。
 
