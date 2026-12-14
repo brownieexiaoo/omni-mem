@@ -144,11 +144,17 @@ def inspect_job(domain: str, label: str, path: Path, tail: list[str], python_exe
 
 def write_plist(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".omni-mem-sync.") as tmp:
-        staged = Path(tmp) / path.name
-        staged.write_bytes(data)
-        staged.chmod(0o600)
+    # Close the private staging file before replacing the plist. No directory
+    # cleanup can then fail between the replacement and recording the write.
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".omni-mem-sync.", delete=False)
+    staged = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(data)
         staged.replace(path)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
 
 
 def manage_sync(repo: Path, home: Path, python_exe: str, *, uninstall: bool, dry_run: bool) -> None:
@@ -188,17 +194,20 @@ def manage_sync(repo: Path, home: Path, python_exe: str, *, uninstall: bool, dry
             raise RuntimeError(f"launchctl bootstrap failed for {label} (exit {proc.returncode})")
 
     started: set[str] = set()
+    written: set[str] = set()
 
     def restore_job(label: str, path: Path, previous: bytes | None, was_loaded: bool) -> None:
         # If bootout fails, keep the matching plist so uninstall can retry.
         if label in started:
             bootout(label)
-        if previous is None:
-            path.unlink(missing_ok=True)
-        else:
-            write_plist(path, previous)
-            if was_loaded:
-                bootstrap(label, path)
+        if label in written:
+            if previous is None:
+                path.unlink(missing_ok=True)
+            else:
+                write_plist(path, previous)
+        # A failed write leaves the original plist in place. Reload it directly.
+        if was_loaded:
+            bootstrap(label, path)
 
     with ExitStack() as rollback:
         for label, path, rendered, raw, loaded in checked:
@@ -229,6 +238,7 @@ def manage_sync(repo: Path, home: Path, python_exe: str, *, uninstall: bool, dry
             rollback.callback(restore_job, label, path, raw, loaded)
             if raw != rendered:
                 write_plist(path, rendered)
+                written.add(label)
             bootstrap(label, path)
             started.add(label)
             print(f"[loaded] {domain}/{label}")
