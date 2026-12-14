@@ -10,7 +10,7 @@
 
 - **纯标准 Markdown，零软件绑定**：不使用 Obsidian 双链或专有语法，也不依赖数据库或云服务；任意编辑器、终端和 Agent 都能直接读写。
 - **同一台 Mac 上的 Agent 共用一份记忆**：所有主力 Agent 共用 `~/.omni-mem/AGENTS.md` 与同一个操作 Skill，项目文件与产出留在原目录，避免多套记忆打架。
-- **多台 Mac 共享记忆**：用自己的私有 Git 仓库同步画像、台账、收件箱和手册。可手动同步，也可设置登录时只拉取、每晚 23:00 自动拉取并推送。[跟着指南接入第二台 Mac →](docs/multi-device-sync.md)
+- **多台 Mac 共享记忆**：用自己的私有 Git 仓库同步画像、台账、收件箱和手册。可手动同步，也可按需开启[收工自动同步](docs/multi-device-sync.md#wrap-up)，或设置登录时只拉取、每晚 23:00 兜底拉取并推送。[跟着指南接入第二台 Mac →](docs/multi-device-sync.md)
 - **无需安装第三方 Python 包**：配套的周体检预检脚本、本地只读 stdio MCP 服务和静态观测看板全部基于 Python 3 标准库实现。
 - **人工把关与软遗忘**：日常经写入门禁缓冲到收件箱；正式画像与手册的增删改必须由你逐条确认；长期未命中的规则移入冷库，绝不硬删。
 
@@ -42,9 +42,10 @@ open dashboard/demo.html
 | 首次搭建 | [从空私仓开始](docs/multi-device-sync.md#first-mac)，或[迁移已有记忆](docs/multi-device-sync.md#migrate) |
 | 换机前 | 在当前 Mac 执行 `python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem`，等推送成功 |
 | 换机后 | [第一次接入](docs/multi-device-sync.md#second-mac)后，开工前执行 `python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --pull-only` |
-| 希望自动执行 | [逐机启用 macOS 定时任务](docs/multi-device-sync.md#automation)：登录时只拉取，每晚 23:00 拉取、提交并推送 |
+| 明确收工时（可选） | [逐机启用收工自动同步](docs/multi-device-sync.md#wrap-up)：说「收工吧」后由 Agent 同步全部改动；日常编辑不触发，默认关闭 |
+| 定时兜底（可选） | [逐机启用 macOS 定时任务](docs/multi-device-sync.md#automation)：登录时只拉取，每晚 23:00 兜底拉取、提交并推送（与收工开关互相独立） |
 
-同步按 Git 提交进行，不是实时协同编辑。完整同步会纳入库内**全部已跟踪改动和未被忽略的新文件**。只在你信任的私仓启用；项目代码、客户端设置和本地遥测留在各自的 Mac 上。
+同步按 Git 提交进行，不是实时协同编辑。完整同步会纳入库内**全部已跟踪改动和未被忽略的新文件**；开启收工同步后，即使本次无新增记账也会同步积累的改动，若本次不想同步可直接说明跳过。只在你信任的私仓启用；项目代码、客户端设置和本地遥测留在各自的 Mac 上。
 
 ---
 
@@ -71,7 +72,7 @@ open dashboard/demo.html
 - **阶段推进**：项目达成了实际进展，需要同步更新 `ledger.md`。
 - **新断点**：任务暂停时的关键现场与下一步续接动作。
 
-四类信号都没有时直接跳过，不写收件箱、不动台账；新增项目行前必须先询问你。
+四类信号都没有时直接跳过，不写收件箱、不动台账；新增项目行前必须先询问你。若本机按[收工自动同步指南](docs/multi-device-sync.md#wrap-up)显式绑定了私有远端，明确说「收工吧」后 Agent 会在记账完毕（即使本次无新增记账）时执行一次完整同步，日常编辑不触发、默认关闭，用户要求本次不同步时跳过。
 
 ### 3. 周体检、压缩阈值与软遗忘
 
@@ -312,7 +313,7 @@ python3 scripts/weekly-check.py --dry-run
 
 ## 延伸阅读
 
-- [多 Mac 私有 Git 同步指南](docs/multi-device-sync.md)：从首次推送到自动同步、冲突恢复与停用。
+- [多 Mac 私有 Git 同步指南](docs/multi-device-sync.md)：从首次推送、[收工自动同步](docs/multi-device-sync.md#wrap-up)到定时任务、冲突恢复与停用。
 - [架构设计与锁定契约（docs/architecture.md）](docs/architecture.md)：完整了解设计原则、五大客户端接入细节、锁定语法契约与 Phase 2 遥测边界。
 - [监控看板企划文档（docs/dashboard-concept.md）](docs/dashboard-concept.md)：深入了解 4-Band 信息架构、双模式流向图、静默读取盲区以及 `missing != zero` 观测原则。
 

@@ -11,7 +11,7 @@ description: 用于收工记账、每周体检与蒸馏、规则压缩与软遗�
 
 ## 2. 收工记账
 
-1. 检查写入门禁：本次是否有**纠错、新偏好、阶段推进、新断点**？四类都没有就跳过，不写收件箱、不动台账；仅命中已有规则不算增量。
+1. 检查写入门禁：本次是否有**纠错、新偏好、阶段推进、新断点**？四类都没有就跳过第 2–4 步，不写收件箱、不动台账，仍按第 5 步判断是否同步；仅命中已有规则不算增量。
 2. 有增量时，向 `~/.omni-mem/inbox.md` 追加至多一条记录。主记录固定为单行：
 
    ```markdown
@@ -23,6 +23,55 @@ description: 用于收工记账、每周体检与蒸馏、规则压缩与软遗�
    - 多个规则 ID 用英文逗号加空格（`, `）分隔，无命中写 `无`。事实与续接动作中不要写裸 `|`。可用两个空格缩进的子项（`  - ...`）补充，连同主记录最多 5 行。
 3. 按需更新 `~/.omni-mem/ledger.md` 中对应项目的原路径、状态、下一步和最近推进日期；只在实际推进时刷新推进日期。第 1 列是不可变的项目规范键，更新台账时不得改名。无匹配项目时先问用户，不擅自新增。
 4. 追加后，若 `inbox.md` 已达 **≥15 条或 ≥6 KB**，提醒用户提前做周体检与蒸馏。
+5. 仅当用户明确要求结束本次工作（如「收工吧」）且未要求不同步时，记账后、回复前执行下方门禁一次。即使本次没有新增记录，也要检查此前积累的改动。日常记账、讨论收工、仅生成提案或明确不同步时，不运行门禁或同步命令。
+
+### 收工同步：默认仅本地
+
+只有用户已人工确认目标是私有记忆仓，并在这台 Mac 的 `~/.omni-mem` 仓库用 `git config --local omni-mem.wrapUpRemote` 主动绑定其无凭据 SSH 地址，才允许自动同步。地址相同不能证明仓库私有；未确认、可见性存疑或目标是公开模板时禁止同步。Agent 不得自行开通、改绑或修改远端，绝不推送当前项目或公开模板。
+
+用 Bash 整段执行，不单独运行末行命令。子 shell 只在记忆库根目录操作；用末尾标记保留 Git 输出的换行，避免把多条地址误判为一条。检查只在本地进行，不打印或记录地址。
+
+```bash
+(
+  set +x
+  exec 3>&2 2>/dev/null
+  skip() { echo '已跳过：未启用收工同步，仅保留本地改动'; exit 0; }
+  stop() { echo '同步中止：请人工检查记忆库和私仓绑定'; exit 1; }
+  capture() { "$@" && printf '.'; }
+
+  [[ -n "${BASH_VERSION:-}" ]] || stop
+  [[ $(uname -s) == Darwin ]] || skip
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  cd -P ~/.omni-mem || stop
+  [[ -e .git || -L .git ]] || skip
+  [[ -d .git && ! -L .git ]] || stop
+  root=$(git rev-parse --show-toplevel) || stop
+  [[ "$root" == "$PWD" ]] || stop
+
+  pin=$(capture git config --local --get-all omni-mem.wrapUpRemote) || {
+    [[ $? == 1 ]] && skip
+    stop
+  }
+  url=${pin%$'\n.'}
+  ssh='^(ssh://([[:alnum:]_][[:alnum:]_.-]*@)?[[:alnum:]][[:alnum:].-]*(:[0-9]+)?/|[[:alnum:]_][[:alnum:]_.-]*@[[:alnum:]][[:alnum:].-]*:)[^[:space:]:][^[:space:]]*$'
+  [[ "$url" =~ $ssh ]] || stop
+  [[ "${url#ssh://}" == *//* || "$url" == *::* ]] && stop
+  dots='(^|[/:])\.\.?($|/)'
+  [[ "$url" =~ $dots ]] && stop
+  lower=$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]') || stop
+  template='[/:]brownieexiaoo/omni-mem(\.git)?/*$'
+  [[ "$lower" =~ $template ]] && stop
+  fetch=$(capture git remote get-url --all origin) || stop
+  push=$(capture git remote get-url --push --all origin) || stop
+  [[ "$fetch" == "$pin" && "$push" == "$pin" ]] || stop
+
+  python3 scripts/sync-remote.py --repo "$PWD" 2>&3 3>&-
+)
+```
+
+- **跳过**：未启用时仅保留本地改动，不联网，不把跳过报成同步成功。
+- **成功**：脚本退出码为 0 时，根据输出报告「已推送」「已是最新」或「无本地提交可推送」。
+- **失败**：绑定为空、地址变化或不唯一、检查异常、脚本无法执行或返回非零时，报告同步中止或未确认成功及可确定的原因。保留本地改动，不强推、不绕过守卫。
 
 ## 3. 周体检与蒸馏
 

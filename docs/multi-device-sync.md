@@ -7,7 +7,7 @@
 | 第一次安装 | [准备空私仓和第一台 Mac](#first-mac) |
 | 已有本地记忆或独立私仓 | [保留原库，迁移或直接接入](#migrate) |
 | 私仓已有记忆，想接入另一台 Mac | [克隆私仓并验证双向同步](#second-mac) |
-| 已能手动同步 | [安装自动任务](#automation) · [排障与停用](#recover) |
+| 已能手动同步 | [启用收工自动同步](#wrap-up) · [安装定时任务](#automation) · [排障与停用](#recover) |
 
 <a id="per-device"></a>
 
@@ -181,9 +181,86 @@ python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --dry-run
 
 ---
 
+<a id="wrap-up"></a>
+
+## 启用收工自动同步（可选）
+
+每台 Mac **默认关闭**。启用后，已接入新版 `AGENTS.md` 与 `omni-mem` Skill 的 Agent 会在你明确说「收工吧」并完成记账流程后，自动执行一次完整同步（`sync-remote.py --repo ~/.omni-mem`）。
+
+- **触发边界**：日常编辑和普通对话不触发，**非实时同步**；即使本次没有新增记账，也会同步库内此前积累的未提交改动（完整同步执行 `git add -A`，包含全部已跟踪改动和未被忽略的新文件）。如果你明确说明本次不同步（如「收工吧，今天先不推」），Agent 会直接跳过。
+- **与定时任务互相独立**：下文的登录只拉取与每晚 23:00 兜底是独立可选的 `launchd` 任务，安装、卸载 `launchd` 任务与收工自动同步开关互不影响。
+
+### 前置条件
+
+在绑定前，请先在这台 Mac 上逐项确认：
+
+1. 已能成功执行手动同步（`python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem`）。
+2. 已在 GitHub 网页确认远端仓库为 **Private**（**禁止**绑定公开模板仓库或任何公共 fork）。
+3. 已按[第 3 步](#per-mac)启用本机 `.githooks` 钩子。
+4. 已按[忽略规则检查](#migrate)确认 `.gitignore` 对 `telemetry/`、`dashboard/index.html`、`dashboard/snapshot.json` 生效且本地产物未被追踪。
+5. **旧库升级提示**：若本机使用较早版本的记忆库，请对照公开模板手工合并新版 `AGENTS.md` 中的收工同步说明及 `skills/omni-mem/SKILL.md` 对应步骤，**不要整文件覆盖**，避免覆盖个人规则与定制内容。
+
+### 1. 启用（显式绑定私仓地址）
+
+先核对 `origin` 的拉取与唯一推送地址完全一致、无内嵌凭据，且指向你自己的私仓 SSH 地址：
+
+```bash
+git -C ~/.omni-mem remote get-url --all origin
+git -C ~/.omni-mem remote get-url --push --all origin
+```
+
+确认两条命令各输出一行、地址完全相同后，将该无凭据 SSH 地址显式绑定到本机仓库配置（替换 `YOUR-ACCOUNT` 和实际仓库名）：
+
+```bash
+git -C ~/.omni-mem config --local omni-mem.wrapUpRemote git@github.com:YOUR-ACCOUNT/omni-mem-vault.git
+```
+
+绑定地址必须与唯一的 `origin` 拉取及推送地址**完全相同**，不要填写含令牌/密码的 URL，也禁止指向公开模板或公共 fork；若不匹配，Agent 会拒绝自动同步。
+
+### 2. 收工验收
+
+1. 核对本机配置只返回一行，且与上面的 `origin` 拉取/推送地址逐字一致：
+   ```bash
+   git -C ~/.omni-mem config --local --get-all omni-mem.wrapUpRemote
+   ```
+2. 在已接入新版入口和 Skill 的 Agent 中明确说「收工吧」，确认记账结束（或无新增记账）后自动执行完整同步，并可用 `tail -n 10 ~/Library/Logs/omni-mem-sync.log` 或刷新私仓确认改动已推送（无改动时不会新建空提交）。
+3. 如需验证跳过行为，可说「收工吧，本次不同步」，确认 Agent 不执行同步。
+
+### 3. 更换私仓地址
+
+先暂停自动任务，在网页确认新仓为 **Private**。更换 `origin` 后，旧绑定会阻止收工同步。以下命令只适用于已确认的目标，替换示例账号和仓库名后分步执行：
+
+```bash
+# 1) 更新 origin 并确认新仓为 Private、拉取与唯一推送地址一致且预演通过
+git -C ~/.omni-mem remote set-url origin git@github.com:YOUR-ACCOUNT/NEW-VAULT.git
+git -C ~/.omni-mem remote get-url --all origin
+git -C ~/.omni-mem remote get-url --push --all origin
+python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --dry-run
+```
+
+两条地址查询各输出一行且一致、预演通过后，再更新绑定并按需恢复定时任务：
+
+```bash
+git -C ~/.omni-mem config --local --replace-all omni-mem.wrapUpRemote git@github.com:YOUR-ACCOUNT/NEW-VAULT.git
+```
+
+### 4. 停用收工自动同步
+
+在要关闭该功能的 Mac 上执行：
+
+```bash
+git -C ~/.omni-mem config --local --unset-all omni-mem.wrapUpRemote
+```
+
+停用后，说「收工吧」不再自动触发同步；仍可手动同步，且**不影响**已安装的 `launchd` 登录/23:00 定时任务。
+
+---
+
 <a id="automation"></a>
 
 ## 启用 macOS 自动同步（`launchd`）
+
+登录只拉取与每晚 23:00 兜底是独立可选的 `launchd` 定时任务，可单独启用，也可与[收工自动同步](#wrap-up)配合使用，两者开关与卸载互不影响。
 
 在每台 Mac 手动同步成功、确认只有可信人员能写入私仓，并按[忽略规则检查](#migrate)确认 `.gitignore` 对 `telemetry/`、`dashboard/index.html`、`dashboard/snapshot.json` 生效且本地产物未被追踪（保留 `demo/vault/telemetry/events-2026-12.jsonl` 夹具例外）后，再从登录桌面的终端执行。远端更新会带来脚本和钩子，后续会在本机运行。不要用 `sudo`。
 
@@ -272,4 +349,4 @@ tail -n 50 ~/Library/Logs/omni-mem-sync.log
 python3 ~/.omni-mem/scripts/install-sync.py --uninstall
 ```
 
-这会卸载该库的两个用户任务，不删除本地记忆、钩子或云端仓库。仍可手动同步；要恢复自动同步，重新运行安装命令。
+这会卸载该库的两个 `launchd` 用户任务，不删除本地记忆、钩子或云端仓库，也**不影响**本机的[收工自动同步](#wrap-up)开关。仍可手动同步；要恢复定时任务，重新运行安装命令。如需同时关闭收工自动同步，另执行 `git -C ~/.omni-mem config --local --unset-all omni-mem.wrapUpRemote`。
