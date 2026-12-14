@@ -97,11 +97,14 @@ python3 scripts/sync-remote.py --repo .
 **已经是独立私仓**：如果当前分支是 `main`、`origin` 已指向自己的私仓，且有 `scripts/sync-remote.py`、`scripts/secret-guard.py`、`scripts/install-sync.py` 和 `.githooks/`，不必重新初始化。在该库根目录先确认 `.gitignore` 对 `telemetry/`、`dashboard/index.html`、`dashboard/snapshot.json` 生效，且这些本地产物未被追踪（脱敏合成夹具 `demo/vault/telemetry/events-2026-12.jsonl` 为例外，可保留追踪）：
 
 ```bash
-git check-ignore --no-index telemetry/events.jsonl dashboard/index.html dashboard/snapshot.json
-git ls-files telemetry/ dashboard/index.html dashboard/snapshot.json
+git check-ignore --no-index telemetry/ dashboard/index.html dashboard/snapshot.json
+git ls-files --cached --others --exclude-standard -- telemetry/ dashboard/index.html dashboard/snapshot.json
 ```
 
-- **停止条件**：第一条未完整输出上述 3 个路径（或返回非零退出码）时，说明 `.gitignore` 规则缺失，先补齐再继续；第二条有任何输出时，说明本地产物已被追踪（`.gitignore` 不会自动取消追踪），先停止接入。确认本地有副本后，仅对列出的本地产物用 `git rm --cached -- 文件路径` 取消跟踪并提交。旧提交仍保留内容；若不应上传这些历史，请按下方流程另建干净快照。
+第一条应列出全部 3 个路径，第二条应没有输出。否则先停止同步：
+
+- 若忽略规则不完整，按[模板](../.gitignore)忽略整个 `telemetry/` 目录，而不只是某个月的日志，并补齐看板规则。第二条命令同时列出已跟踪文件和未被忽略的新文件。
+- 补齐规则后重新检查。对仍被追踪的本地产物，确认本地有副本后用 `git rm --cached -- 文件路径` 逐个取消跟踪并提交。旧提交仍保留内容；若不应上传这些历史，请按下方流程另建干净快照。
 
 确认无误后从[第 3 步](#per-mac)继续。若之前有提交，先用 `python3 scripts/secret-guard.py --all-history` 检查当前分支的可达历史；预演时已有远端分支是正常现象。
 
@@ -133,6 +136,7 @@ cd ~/omni-mem
 确认克隆成功后，核对 `origin` 的拉取与唯一推送地址完全一致并指向自己的私仓，检查仓库中的脚本与钩子可信，再执行[第 3 步：身份与钩子](#per-mac)。按 [README 第三步](../README.md#clients)接入本机 Agent，不需要重新填写画像和台账，然后执行预检与拉取：
 
 ```bash
+unset OMNI_MEM_DIR
 python3 ~/.omni-mem/scripts/weekly-check.py --dry-run
 python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --pull-only
 ```
@@ -148,8 +152,9 @@ python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --pull-only
    ```
 2. **核对私仓目标与钩子**：用 `git remote get-url origin` 和 `git remote get-url --push --all origin` 确认拉取与唯一推送地址完全一致并指向自己的私仓（网页确认为 Private）；确认脚本与钩子可信后，执行[第 3 步：身份与钩子](#per-mac)。
 3. **审核合并**：手动审核旧库中的画像、台账、收件箱、手册、周报和归档并合入 `~/omni-mem-sync`，不要拷贝旧 `.git`、凭据、本地配置、私有看板或 `telemetry/`。按[忽略规则检查](#migrate)确认本地产物未被追踪，再在该目录运行 `python3 scripts/secret-guard.py --worktree` 与 `python3 scripts/sync-remote.py --repo . --dry-run` / `python3 scripts/sync-remote.py --repo .`。
-4. **切换入口**：确认远端同步成功后，将旧的 `~/.omni-mem` 移至未占用的备份位置，保留原来的实体目录，用 `ln -s ~/omni-mem-sync ~/.omni-mem` 将入口指向新库。此后请保留 `~/omni-mem-sync`。若设置过 `OMNI_MEM_DIR`，取消或更新持久化设置与客户端配置，按 [README 第三步](../README.md#clients)核对本机 Agent 指向新入口，再运行：
+4. **切换入口**：确认远端同步成功后，将旧的 `~/.omni-mem` 移至未占用的备份位置，保留原来的实体目录，用 `ln -s ~/omni-mem-sync ~/.omni-mem` 将入口指向新库。此后请保留 `~/omni-mem-sync`。若设置过 `OMNI_MEM_DIR`，取消或更新持久化设置与客户端配置。下面的第一条命令会清除当前终端的旧路径，确保体检和同步都使用新入口。按 [README 第三步](../README.md#clients)核对本机 Agent 指向新入口，再运行：
    ```bash
+   unset OMNI_MEM_DIR
    python3 ~/.omni-mem/scripts/weekly-check.py --dry-run
    python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --pull-only
    ```
@@ -194,7 +199,7 @@ launchctl list | grep local.omni-mem.sync
 tail -n 10 ~/Library/Logs/omni-mem-sync.log
 ```
 
-应看到以下两项任务。如果安装中途失败，安装器会回滚本次新增的任务和配置；若提示卸载失败、查询后台任务失败或存在归属不明的同名任务，安装器会停止——先用 `launchctl list | grep local.omni-mem.sync` 与 `~/Library/LaunchAgents/` 下的对应 `.plist` 人工核对归属，再按[停用说明](#stop)处理。等首次拉取完成后，日志应出现 `pull-only complete`。
+应看到以下两项任务。如果安装中途失败，安装器会回滚本次新增的任务和配置；若提示卸载失败、查询后台任务失败或存在归属不明的同名任务，安装器会停止。如果回滚时卸载失败，夜间任务可能仍在运行，请保留对应的 plist 以便重试卸载。先用 `launchctl list | grep local.omni-mem.sync` 与 `~/Library/LaunchAgents/` 下的对应 `.plist` 人工核对归属，再按[停用说明](#stop)处理。等首次拉取完成后，日志应出现 `pull-only complete`。
 
 | 任务标识 | 触发时机 | 行为说明 |
 | --- | --- | --- |

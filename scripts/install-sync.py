@@ -187,8 +187,19 @@ def manage_sync(repo: Path, home: Path, python_exe: str, *, uninstall: bool, dry
         if proc.returncode:
             raise RuntimeError(f"launchctl bootstrap failed for {label} (exit {proc.returncode})")
 
-    # Undo only operations performed by this install, in reverse order.
-    # A failed bootstrap must not leave a new plist active at the next login.
+    started: set[str] = set()
+
+    def restore_job(label: str, path: Path, previous: bytes | None, was_loaded: bool) -> None:
+        # If bootout fails, keep the matching plist so uninstall can retry.
+        if label in started:
+            bootout(label)
+        if previous is None:
+            path.unlink(missing_ok=True)
+        else:
+            write_plist(path, previous)
+            if was_loaded:
+                bootstrap(label, path)
+
     with ExitStack() as rollback:
         for label, path, rendered, raw, loaded in checked:
             if uninstall:
@@ -209,23 +220,18 @@ def manage_sync(repo: Path, home: Path, python_exe: str, *, uninstall: bool, dry
                 continue
             if loaded:
                 bootout(label)
-                if not dry_run and raw is not None:
-                    rollback.callback(bootstrap, label, path)
-            if raw != rendered:
-                if dry_run:
-                    print(f"[dry-run] write {path}")
-                else:
-                    write_plist(path, rendered)
-                    if raw is None:
-                        rollback.callback(path.unlink, missing_ok=True)
-                    else:
-                        rollback.callback(write_plist, path, raw)
             if dry_run:
+                if raw != rendered:
+                    print(f"[dry-run] write {path}")
                 print(f"[dry-run] launchctl bootstrap {domain} {path}")
-            else:
-                bootstrap(label, path)
-                rollback.callback(bootout, label)
-                print(f"[loaded] {domain}/{label}")
+                continue
+
+            rollback.callback(restore_job, label, path, raw, loaded)
+            if raw != rendered:
+                write_plist(path, rendered)
+            bootstrap(label, path)
+            started.add(label)
+            print(f"[loaded] {domain}/{label}")
         rollback.pop_all()
 
 

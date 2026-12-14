@@ -196,15 +196,16 @@ def pending_changes(repo: Path) -> int:
     return len(rows)
 
 
-def pull(args: argparse.Namespace, tracking: str) -> None:
+def pull(args: argparse.Namespace, upstream: str) -> None:
     repo = args.repo
-    upstream = f"refs/remotes/{tracking}"
     has_head = bool(ref(repo, "HEAD"))
     if has_head and git(repo, "rev-list", "--merges", "-1", f"{upstream}..HEAD").stdout:
         raise SyncError("local merge commits would be rewritten; local state preserved, merge manually", 3)
     pending_changes(repo)
+    if args.dry_run:
+        log(args, "would pull --rebase --autostash" if has_head else "would merge --ff-only")
+        return
     before = ref(repo, "refs/stash")
-    # fetch_and_pull already fetched refs/remotes/<tracking>; run rebase locally with no network timeout.
     if has_head:
         result = git(repo, "rebase", "--autostash", upstream,
                      check=False, capture=False, timeout=None)
@@ -230,24 +231,20 @@ def fetch_and_pull(args: argparse.Namespace, tracking: str) -> str | None:
     if not heads:
         log(args, "remote branch does not exist yet; skipping pull")
         return None
+    upstream = f"refs/remotes/{tracking}"
     if args.dry_run:
         log(args, "would fetch remote branch")
-        tip = heads.split()[0]
-        if ref(repo, f"refs/remotes/{tracking}") != tip:
-            if git(repo, "cat-file", "-e", tip, check=False).returncode:
-                log(args, "remote tip not fetched; would pull --rebase --autostash if behind")
-                return ""
-            tracking = tip
+        upstream = heads.split()[0]
+        if git(repo, "cat-file", "-e", upstream, check=False).returncode:
+            log(args, "remote tip not fetched; cannot assess merge safety until fetch")
+            return ""
     else:
         git(repo, "fetch", remote, branch, capture=False)
-        if ref(repo, f"refs/remotes/{tracking}") != ref(repo, "FETCH_HEAD"):
+        if ref(repo, upstream) != ref(repo, "FETCH_HEAD"):
             raise SyncError("fetch did not update the remote-tracking branch; check fetch refspec")
-    if not ref(repo, "HEAD") or int(git(repo, "rev-list", "--count", f"HEAD..{tracking}").stdout):
-        if args.dry_run:
-            log(args, "would pull --rebase --autostash")
-        else:
-            pull(args, tracking)
-    return tracking
+    if not ref(repo, "HEAD") or int(git(repo, "rev-list", "--count", f"HEAD..{upstream}").stdout):
+        pull(args, upstream)
+    return upstream
 
 
 def commit_changes(args: argparse.Namespace) -> bool:

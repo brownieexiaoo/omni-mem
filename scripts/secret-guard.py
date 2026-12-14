@@ -14,7 +14,6 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from itertools import chain
 from pathlib import Path
 
 try:
@@ -95,6 +94,17 @@ def content_rules(line: str) -> Iterator[str]:
                     continue
             yield rule
             break
+
+
+def nul_text_rules(line: str) -> Iterator[str]:
+    yield from content_rules(line.replace("\0", " "))
+    yield from content_rules(line.replace("\0", ""))
+    # ASCII runs in BOM-less UTF-16 can start at either byte alignment.
+    # A field separator can pair with the preceding field's last character.
+    for match in re.finditer(r"[\t -~](?:\x00[\t -~]){14,}", line):
+        run = match[0][::2]
+        yield from content_rules(run)
+        yield from content_rules(run[1:])
 
 
 def git(root: Path, *args: str) -> bytes:
@@ -224,11 +234,7 @@ class Guard:
     def check_text(self, path: Path, text: str) -> None:
         for number, line in enumerate(text.splitlines(), 1):
             if "\0" in line:
-                # NUL can separate fields or interrupt a single credential.
-                rules = dict.fromkeys(chain(
-                    content_rules(line.replace("\0", " ")),
-                    content_rules(line.replace("\0", "")),
-                ))
+                rules = dict.fromkeys(nul_text_rules(line))
             else:
                 rules = content_rules(line)
             for rule in rules:
