@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+if [[ -n "${1:-}" ]]; then
+  exec python3 "$REPO_ROOT/scripts/secret-guard.py" --repo "$REPO_ROOT" --remote "$1" --pre-push
+fi
+exec python3 "$REPO_ROOT/scripts/secret-guard.py" --repo "$REPO_ROOT" --pre-push

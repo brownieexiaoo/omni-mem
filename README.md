@@ -1,12 +1,17 @@
 # omni-mem
 
+**目前仅支持 macOS** · Python 3.9+ · Git 2.28+
+
+[本地快速上手](#local-setup) · [用自己的私有 Git 仓库同步多台 Mac](docs/multi-device-sync.md) · [在线看板](https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html)
+
 当你同时使用 **Antigravity、Codex、Pi、omp、OpenCode** 等多个 Coding Agent 时，最常见的问题是上下文割裂：换一个工具就要重新交代项目路径、当前进度、个人协作偏好和之前踩过的坑；而各家自带的原生记忆彼此不互通，还容易悄悄塞满上下文或写入低价值噪音。
 
-**omni-mem** 是一套本地优先、纯标准 Markdown、零外部依赖的跨 Agent 个人记忆与工作底座：
+**omni-mem** 是一套本地优先、基于标准 Markdown 的跨 Agent 个人记忆与工作底座：
 
 - **纯标准 Markdown，零软件绑定**：不使用 Obsidian 双链或专有语法，也不依赖数据库或云服务；任意编辑器、终端和 Agent 都能直接读写。
-- **一源多端，按需渐进加载**：所有主力 Agent 共用 `~/.omni-mem/AGENTS.md` 与同一个操作 Skill，项目文件与产出留在原目录，避免多套记忆打架。
-- **零外部依赖**：配套的周体检预检脚本、本地只读 stdio MCP 服务和静态观测看板全部基于 Python 3 标准库实现。
+- **同一台 Mac 上的 Agent 共用一份记忆**：所有主力 Agent 共用 `~/.omni-mem/AGENTS.md` 与同一个操作 Skill，项目文件与产出留在原目录，避免多套记忆打架。
+- **多台 Mac 共享记忆**：用自己的私有 Git 仓库同步画像、台账、收件箱和手册。可手动同步，也可设置登录时只拉取、每晚 23:00 自动拉取并推送。[跟着指南接入第二台 Mac →](docs/multi-device-sync.md)
+- **无需安装第三方 Python 包**：配套的周体检预检脚本、本地只读 stdio MCP 服务和静态观测看板全部基于 Python 3 标准库实现。
 - **人工把关与软遗忘**：日常经写入门禁缓冲到收件箱；正式画像与手册的增删改必须由你逐条确认；长期未命中的规则移入冷库，绝不硬删。
 
 ---
@@ -15,20 +20,31 @@
 
 https://github.com/user-attachments/assets/f269aa51-6c89-4716-829b-053b9b3d63e9
 
-> 58 秒项目概览短片（1080p 有声）· 克隆仓库后也可直接用本地播放器打开 [`docs/omni-mem-promo.mp4`](docs/omni-mem-promo.mp4)。
+> 58 秒项目概览短片（1080p 有声）· [原片在公开仓库中](https://github.com/brownieexiaoo/omni-mem/blob/HEAD/docs/omni-mem-promo.mp4)，下方初始化命令会跳过这个大文件。
 
 - **在线体验只读看板**：[https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html](https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html)（基于脱敏的 30 天合成库 [`demo/vault/`](demo/vault/) 构建，纯前端零后端请求）
 - **离线本地打开**：仓库内置同一份单文件 HTML [`dashboard/demo.html`](dashboard/demo.html)（GitHub 文件页仅展示源码，克隆后可直接在本地浏览器打开）：
 
 ```bash
-# macOS
 open dashboard/demo.html
-
-# Linux
-xdg-open dashboard/demo.html
 ```
 
 看板采用 4-Band 只读布局，可直观查看热路径体量、四组硬阈值水位、60–90 天衰减倒计时、双模式三列流向图（调用流向 / 代谢流向）以及点击直达原文的只读源码抽屉。
+
+---
+
+## 换台 Mac，接着上次的进度做
+
+在 MacBook 上用 Codex 记下项目断点，回到桌前换 Mac mini 用 OpenCode 继续。两台机器各自读取本地 Markdown，通过你控制的**独立私有 Git 仓库**交换更新。不启用同步也能完整使用本地记忆。
+
+| 什么时候 | 做什么 |
+| --- | --- |
+| 首次搭建 | [从空私仓开始](docs/multi-device-sync.md#first-mac)，或[迁移已有记忆](docs/multi-device-sync.md#migrate) |
+| 换机前 | 在当前 Mac 执行 `python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem`，等推送成功 |
+| 换机后 | [第一次接入](docs/multi-device-sync.md#second-mac)后，开工前执行 `python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --pull-only` |
+| 希望自动执行 | [逐机启用 macOS 定时任务](docs/multi-device-sync.md#automation)：登录时只拉取，每晚 23:00 拉取、提交并推送 |
+
+同步按 Git 提交进行，不是实时协同编辑。完整同步会纳入库内**全部已跟踪改动和未被忽略的新文件**。只在你信任的私仓启用；项目代码、客户端设置和本地遥测留在各自的 Mac 上。
 
 ---
 
@@ -75,21 +91,42 @@ xdg-open dashboard/demo.html
 
 ## 快速上手
 
-**运行环境**：macOS / Linux + Python 3.9+（核心脚本依赖 POSIX `fcntl` 与目录文件描述符 `dir_fd`，暂不支持原生 Windows；Linux 下运行 `scripts/weekly-check.py` 请加 `--dry-run`，因为桌面提醒调用 macOS `osascript`）。
+**目前仅支持 Mac。** 后台同步使用 macOS 的 `launchd`，桌面提醒使用 `osascript`。本地双副本同步验证环境为 macOS 27.2.1、Python 3.11.2、Git 2.52.0；尚未确定最低 macOS 版本。Linux 和 Windows 暂不支持。
 
-### 第一步：初始化私有本地目录并建立 `~/.omni-mem` 软链
+<a id="local-setup"></a>
 
-请将日常使用的真实记忆库放在独立的本地目录（如 `~/omni-mem`）或新建的**私有仓库**中。克隆模板后先进入目录并剥离公开模板的 Git 历史与远端（或改关联你自己的私有仓库），再填写 `profile.md` 与 `ledger.md`，避免误把个人数据推到公开仓库或公共 fork；创建 `ln -s` 软链前，如目标路径已有文件或目录，请先备份或移走：
+### 第一步：建立独立的本地记忆库
+
+需要 Python 3.9+ 和 Git 2.28+，可用 `python3 --version` 与 `git --version` 检查。
+
+**首次安装用下面的默认路径。** 如果你[已有本地记忆](docs/multi-device-sync.md#migrate)或[要接入另一台 Mac](docs/multi-device-sync.md#second-mac)，请走对应流程，避免新旧记忆混在一起。
+
+在终端执行下面这段命令。它把公开模板下载到临时目录，只导出文件，不继承公开仓库的历史或远端，并跳过超过同步上限的演示视频。目标目录或软链已存在时会停止。
 
 ```bash
-# 仅在克隆与进入目录都成功后，再剥离公开模板远端并初始化为独立本地仓库
-git clone https://github.com/brownieexiaoo/omni-mem.git ~/omni-mem && cd ~/omni-mem && rm -rf .git && git init
-
-# 若 ~/.omni-mem 已存在，请先备份后再建立软链
-ln -s ~/omni-mem ~/.omni-mem
+(
+  set -e
+  vault="$HOME/omni-mem"
+  entry="$HOME/.omni-mem"
+  if [ -e "$entry" ] || [ -L "$entry" ]; then
+    echo "~/.omni-mem 已存在，请按迁移指南操作。"
+    exit 1
+  fi
+  src=$(mktemp -d)
+  git clone --depth 1 https://github.com/brownieexiaoo/omni-mem.git "$src"
+  git -C "$src" archive -o "$src/template.tar" HEAD -- . ':(exclude)docs/omni-mem-promo.mp4'
+  mkdir "$vault"
+  tar -xf "$src/template.tar" -C "$vault"
+  git -C "$vault" init -b main
+  ln -s "$vault" "$entry"
+)
 ```
 
-> 环境变量 `OMNI_MEM_DIR` 仅用于覆盖脚本（周检、看板、MCP）默认的记忆库根目录；按第三步通过 `~/.omni-mem/...` 软链接入 Agent 时，仍需保留 `~/.omni-mem` 软链（或改将第三步软链直接指向你的自定义目录）。此外，`OMNI_MEM_DIR` 不改变 `ledger.md` 相对路径默认的 `~/my-docs/` 基准（建议直接在台账中写 `~/...` 或绝对路径）。
+成功后，`~/.omni-mem` 指向 `~/omni-mem`。在终端执行 `cd ~/.omni-mem`，后续相对路径均从这里开始。只用本地记忆就继续第二步；想同步到云端，请先[创建自己的空私仓并完成首推](docs/multi-device-sync.md#first-mac)。
+
+> 环境变量 `OMNI_MEM_DIR` 仅用于覆盖脚本（周检、看板、MCP 和未传 `--repo` 的手动同步）默认的记忆库根目录；按第三步通过 `~/.omni-mem/...` 软链接入 Agent 时，仍需保留 `~/.omni-mem` 软链（或改将第三步软链直接指向你的自定义目录）。此外，`OMNI_MEM_DIR` 不改变 `ledger.md` 相对路径默认的 `~/my-docs/` 基准（建议直接在台账中写 `~/...` 或绝对路径）。
+
+<a id="profile"></a>
 
 ### 第二步：初始化 `profile.md` 与 `ledger.md`
 
@@ -97,6 +134,8 @@ ln -s ~/omni-mem ~/.omni-mem
 2. 编辑 [`ledger.md`](ledger.md)：登记你当前活跃的项目路径、项目内入口、当前状态与下一步。
    - **路径规则**：本地路径可直接写 `~/...` 或绝对路径；如果填写相对路径，脚本与约定会默认以 `~/my-docs/` 为基准解析（即使设置了 `OMNI_MEM_DIR` 亦如此）。
    - **不可变项目键**：第一列「项目名」是 `inbox.md`、归档和遥测引用的唯一 `project_key`，建档后不要改名（如需展示别名，写在「当前状态」列）。
+
+<a id="clients"></a>
 
 ### 第三步：接入五大主力 Agent
 
@@ -133,7 +172,7 @@ ln -s ~/.omni-mem/AGENTS.md ~/.config/opencode/AGENTS.md
 
 ## 可选进阶能力（Phase 2，零外部依赖）
 
-以下能力全部基于 Python 3.9+ 标准库（macOS / Linux），不影响纯 Markdown 底座的独立运行。
+以下能力全部基于 Python 3.9+ 标准库（macOS），不影响纯 Markdown 底座的独立运行。
 
 ### 1. 本地只读 stdio MCP 网关（`scripts/omni_mem_mcp.py`）
 
@@ -192,7 +231,7 @@ python3 scripts/build_dashboard.py --demo-only --out dashboard/demo.html
 python3 scripts/weekly-check.py --dry-run
 ```
 
-省略 `--dry-run` 时会调用 macOS `osascript` 发送一条本地桌面提醒，方便搭配 `launchd` 每周执行；在 Linux 上请始终使用 `--dry-run`。
+省略 `--dry-run` 时会调用 macOS `osascript` 发送一条本地桌面提醒，方便搭配 `launchd` 每周执行。
 
 ---
 
@@ -200,6 +239,7 @@ python3 scripts/weekly-check.py --dry-run
 
 ```text
 .
+├── .githooks/                       # 检查暂存区、提交说明和待推送历史
 ├── .gitignore                       # 默认忽略密钥、telemetry/ 与本地生成的私有看板
 ├── LICENSE                          # MIT 开源许可证
 ├── AGENTS.md                        # 全局唯一入口（≤ 3 KB / ≤ 80 行）：路由与协议
@@ -220,7 +260,10 @@ python3 scripts/weekly-check.py --dry-run
 ├── skills/
 │   └── omni-mem/
 │       └── SKILL.md                 # 跨 5 大 Agent 的收工记账、周体检与归档操作 Skill
-├── scripts/                         # Python 3 标准库脚本（零外部依赖）
+├── scripts/                         # Python 3 标准库脚本
+│   ├── sync-remote.py               # 私有 Git 仓库拉取、提交与推送
+│   ├── secret-guard.py              # 敏感路径、常见凭据模式与单文件大小检查
+│   ├── install-sync.py              # 安装与卸载 macOS 登录和夜间同步任务
 │   ├── omni_mem_core.py             # 共享 SSOT 解析、阈值判定、血缘分析与遥测核心
 │   ├── omni_mem_mcp.py              # 本地只读 stdio MCP 网关（omni-mem-mcp，6 个工具）
 │   ├── build_dashboard.py           # 静态只读 HTML 看板构建与本地 loopback 实时服务
@@ -248,6 +291,7 @@ python3 scripts/weekly-check.py --dry-run
 │       └── telemetry/
 │           └── events-2026-12.jsonl
 └── docs/
+    ├── multi-device-sync.md         # 首台建仓、旧库迁移、第二台接入与自动同步
     ├── architecture.md              # 完整架构设计与锁定契约（v2.1）
     ├── dashboard-concept.md         # 监控看板企划、视觉纪律与遥测观测边界
     ├── omni-mem-promo.mp4           # 58 秒项目概览宣传短片（1080p 有声）
@@ -262,12 +306,13 @@ python3 scripts/weekly-check.py --dry-run
 
 - **硬红线 `SEC-01`**：绝不读取或存储 `.env`、`.env.*`、API 密钥、令牌、密码或认证状态，也不得将其写入收件箱、提案、归档、遥测或备份；任何项目级规则都不能覆盖这条限制。[`scripts/omni_mem_core.py`](scripts/omni_mem_core.py) 在代码层同样拦截敏感文件名、密钥后缀及穿越敏感路径的软链接。
 - **真实库务必私有**：请将日常使用的 `~/.omni-mem/` 保持在本地或独立私有仓库中，切勿将包含真实路径、项目记录或个人偏好的记忆库直接提交到公开仓库。
-- **本地产物默认忽略**：[`.gitignore`](.gitignore) 已默认忽略 `telemetry/`（仅显式放行脱敏夹具 `demo/vault/telemetry/events-2026-12.jsonl`）、`/dashboard/index.html` 与 `/dashboard/snapshot.json`，避免本地遥测日志和含真实数据的私有看板意外入库。
+- **本地产物默认忽略**：[`.gitignore`](.gitignore) 已默认忽略 `telemetry/`（仅显式放行脱敏夹具 `demo/vault/telemetry/events-2026-12.jsonl`）、`/dashboard/index.html` 与 `/dashboard/snapshot.json`，避免本地遥测日志和含真实数据的私有看板意外入库；接入已有私仓或启用自动同步前，请按[多 Mac 同步指南](docs/multi-device-sync.md#migrate)确认规则生效且本地产物未被追踪。
 
 ---
 
 ## 延伸阅读
 
+- [多 Mac 私有 Git 同步指南](docs/multi-device-sync.md)：从首次推送到自动同步、冲突恢复与停用。
 - [架构设计与锁定契约（docs/architecture.md）](docs/architecture.md)：完整了解设计原则、五大客户端接入细节、锁定语法契约与 Phase 2 遥测边界。
 - [监控看板企划文档（docs/dashboard-concept.md）](docs/dashboard-concept.md)：深入了解 4-Band 信息架构、双模式流向图、静默读取盲区以及 `missing != zero` 观测原则。
 

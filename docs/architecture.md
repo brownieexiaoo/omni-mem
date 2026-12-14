@@ -16,7 +16,8 @@
 
 ## 二、目录结构（大脑层 + 冷库）
 
-- **实体仓库**：`~/omni-mem/`（独立 Git 仓库，无网盘同步冲突）
+- **实体仓库**：`~/omni-mem/`（独立 Git 仓库，不与网盘同时同步）
+- **跨 Mac 同步（可选）**：每台 Mac 保留本地副本，通过自己的私有 Git 仓库交换记忆。登录时只拉取；每晚 23:00 拉取、提交并推送。项目目录与本机配置不随台账迁移。详见[多设备同步指南](multi-device-sync.md)。
 - **统一短入口**：软链 `~/.omni-mem -> <your-omni-mem-repo>`
 
 ```text
@@ -113,7 +114,7 @@
 
 ## 六、分期演进路线
 
-- **Phase 1（纯文本底座，立即可用）**：初始化 Git 仓库与 `~/.omni-mem` 软链 → 创建遵循上述锁定契约的骨架文件与归档模板 → 编写跨 5 工具的 `~/.agents/skills/omni-mem/` → 接通 5 个主力工具全局入口（改前备份）→ 配置本地 `scripts/weekly-check.py` 预检与可选每晚 Git 备份（严禁触碰 `.env` 与密钥）。
+- **Phase 1（纯文本底座，立即可用）**：初始化 Git 仓库与 `~/.omni-mem` 软链 → 创建遵循上述锁定契约的骨架文件与归档模板 → 编写跨 5 工具的 `~/.agents/skills/omni-mem/` → 接通 5 个主力工具全局入口（改前备份）→ 配置本地 `scripts/weekly-check.py` 预检与可选的私有 Git 多机同步（严禁触碰 `.env` 与密钥）。
 - **Phase 2（双支柱并行演进，零外部重依赖）**：
   1. **支柱一｜零依赖只读静态看板 + 30 天合成演示库**：抽离共享 SSOT 解析模块 `scripts/omni_mem_core.py`，由 `scripts/weekly-check.py` 与静态看板数据构建器共用同一套解析口径；配套无个人隐私的 30 天合成演示库（`demo/vault/`），支持本地/演示一键切换与开源分仓展示（详见 [监控看板企划](./dashboard-concept.md)）。
   2. **支柱二｜零依赖本地只读 `omni-mem-mcp` 统一网关**：以单个本地 stdio MCP 服务替代分散的私有钩子适配，作为五大主力 Agent 统一的只读记忆入口与遥测采集点——提供 **5 个只读工具**（`get_profile`、`get_ledger`、`list_playbooks`、`get_playbook`、`search_memory`）及可选的显式规则确认工具 **`ack_rules`**，调用时静默向 `telemetry/events-YYYY-MM.jsonl` 追加事件。未来引入本地混合检索（BM25 + 向量 + Rerank，索引随时可删可重建）时，直接无缝下沉至 `search_memory` 背后，客户端配置与调用契约零改动。
