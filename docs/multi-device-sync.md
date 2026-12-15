@@ -19,7 +19,7 @@
 - **你来做**：在 [GitHub 新建仓库](https://github.com/new)创建一个空的 **Private** 仓库（不要 Fork 公开模板、不要勾选 README / `.gitignore` / License），确认本机 SSH 已能免交互连通 GitHub（如 `ssh -T git@github.com`），并在**首次推送、开启收工自动同步或安装定时任务前**做人工确认。
 - **Agent 来做**：检查本机环境与是否已有旧记忆、关联私仓、配置提交身份与 `.githooks`、核对 `.gitignore` 并运行敏感信息守卫与 `--dry-run` 预演；待你确认后再执行首次推送与可选的自动同步配置。
 
-把下面对应场景的提示词发给 Agent 即可（先将 `YOUR-ACCOUNT/omni-mem-vault.git` 换成你自己的私有仓库 SSH 地址，**不要在对话中粘贴令牌、密码或私钥**）：
+把下面对应场景的提示词发给 Agent 即可（先将整段 `git@github.com:YOUR-ACCOUNT/omni-mem-vault.git` 换成你自己的私有仓库 SSH 地址，**不要在对话中粘贴令牌、密码或私钥**）：
 
 **第一台 Mac（首次搭建）**
 
