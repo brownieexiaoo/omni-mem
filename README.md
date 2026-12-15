@@ -39,6 +39,7 @@ open dashboard/demo.html
 
 | 什么时候 | 做什么 |
 | --- | --- |
+| 不想手动配置 | [交给你的 Agent 一步步配置](docs/multi-device-sync.md#agent-setup)：建好空私仓后复制提示词，推送与自动同步前仍由你确认 |
 | 首次搭建 | [从空私仓开始](docs/multi-device-sync.md#first-mac)，或[迁移已有记忆](docs/multi-device-sync.md#migrate) |
 | 换机前 | 在当前 Mac 执行 `python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem`，等推送成功 |
 | 换机后 | [第一次接入](docs/multi-device-sync.md#second-mac)后，开工前执行 `python3 ~/.omni-mem/scripts/sync-remote.py --repo ~/.omni-mem --pull-only` |

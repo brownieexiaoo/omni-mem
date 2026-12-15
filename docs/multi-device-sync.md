@@ -4,10 +4,30 @@
 
 | 你的情况 | 从这里开始 |
 | --- | --- |
+| 不想手动敲命令 | [交给你的 Agent 一步步配置](#agent-setup) |
 | 第一次安装 | [准备空私仓和第一台 Mac](#first-mac) |
 | 已有本地记忆或独立私仓 | [保留原库，迁移或直接接入](#migrate) |
 | 私仓已有记忆，想接入另一台 Mac | [克隆私仓并验证双向同步](#second-mac) |
 | 已能手动同步 | [启用收工自动同步](#wrap-up) · [安装定时任务](#automation) · [排障与停用](#recover) |
+
+<a id="agent-setup"></a>
+
+## 快捷方式：交给你的 Agent 一步步配置
+
+不想自己逐条敲命令，可以直接让已接入本机的 Coding Agent 按本指南协助配置。人机分工如下：
+
+- **你来做**：在 [GitHub 新建仓库](https://github.com/new)创建一个空的 **Private** 仓库（不要 Fork 公开模板、不要勾选 README / `.gitignore` / License），确认本机 SSH 已能免交互连通 GitHub（如 `ssh -T git@github.com`），并在**首次推送、开启收工自动同步或安装定时任务前**做人工确认。
+- **Agent 来做**：检查本机环境与是否已有旧记忆、关联私仓、配置提交身份与 `.githooks`、核对 `.gitignore` 并运行敏感信息守卫与 `--dry-run` 预演；待你确认后再执行首次推送与可选的自动同步配置。
+
+把下面对应场景的提示词发给 Agent 即可（先将 `YOUR-ACCOUNT/omni-mem-vault.git` 换成你自己的私有仓库 SSH 地址，**不要在对话中粘贴令牌、密码或私钥**）：
+
+**第一台 Mac（首次搭建）**
+
+> 请按 `docs/multi-device-sync.md` 帮我在这台 Mac 配置 omni-mem 多设备同步。我的私有仓库 SSH 地址是 `git@github.com:YOUR-ACCOUNT/omni-mem-vault.git`（我已在 GitHub 网页确认为空的 Private 仓库，且本机 SSH 已连通）。请先检查环境、本机是否已有本地记忆库（若已有旧记忆，请按已有库迁移流程处理，不要直接覆盖），完成远端关联、提交身份、`.githooks`、`.gitignore` 核对、`secret-guard.py` 扫描和 `--dry-run` 预演。**在执行首次推送、开启收工自动同步（`omni-mem.wrapUpRemote`）或安装 `launchd` 定时任务前，请先向我汇报检查结果并等待我的明确确认。**
+
+**第二台 Mac（接入已有私仓）**
+
+> 请按 `docs/multi-device-sync.md` 帮我把这台 Mac 接入我的 omni-mem 私有仓库 `git@github.com:YOUR-ACCOUNT/omni-mem-vault.git`（我已确认为 Private 仓库，且本机 SSH 已连通）。请先检查本机是否已有本地记忆（若已有旧记忆，请按第二台 Mac 的合并接入流程独立克隆并引导我审核合并，切勿用空模板覆盖私仓），完成后帮我核对远端地址、启用 `.githooks`、接入本机 Agent 并做预检与 `--pull-only` 验证。**在执行任何推送、开启收工自动同步（`omni-mem.wrapUpRemote`）或安装 `launchd` 定时任务前，请先汇报检查结果并等待我的明确确认。**
 
 <a id="per-device"></a>
 
@@ -215,7 +235,7 @@ git -C ~/.omni-mem remote get-url --push --all origin
 git -C ~/.omni-mem config --local omni-mem.wrapUpRemote git@github.com:YOUR-ACCOUNT/omni-mem-vault.git
 ```
 
-绑定地址必须与唯一的 `origin` 拉取及推送地址**完全相同**，不要填写含令牌/密码的 URL，也禁止指向公开模板或公共 fork；若不匹配，Agent 会拒绝自动同步。
+绑定地址必须与唯一的 `origin` 拉取及推送地址**完全相同**，不要填写含令牌/密码的 URL，也禁止指向公开模板或公共 fork；若不匹配，Agent 会拒绝自动同步。若使用 `~/.ssh/config` 自定义 Host 别名（支持连字符与下划线），请写为 `git@<alias>:...` 或 `ssh://<alias>/...`，不要省略 SCP 写法中的 `user@`。
 
 ### 2. 收工验收
 
