@@ -1,0 +1,18 @@
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.db
+*.bak
+*.tmp
+node_modules/
+__pycache__/
+.vscode/
+.idea/
+
+# 本地只读 MCP 遥测日志（仅留本机，不纳入记忆仓）
+telemetry/

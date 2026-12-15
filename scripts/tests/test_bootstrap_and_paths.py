@@ -574,7 +574,7 @@ class SeparatedBootstrap(SeparatedInstallation):
         self.assertEqual((self.vault / 'profile.md').read_text(encoding='utf-8'), existing_profile)
         template_root = self.code_root / 'templates/vault'
         for rel in (
-            'AGENTS.md', 'ledger.md', 'inbox.md',
+            '.gitignore', 'AGENTS.md', 'ledger.md', 'inbox.md',
             'playbooks/README.md',
             'archive/inbox-archive.md', 'archive/ledger-archive.md', 'archive/retired-rules.md',
             'archive/changelog/.gitkeep', 'weekly/.gitkeep',
