@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.omni-mem.weekly-check</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>__OMNI_MEM_CODE_DIR__/scripts/weekly-check.py</string>
+    <string>--root</string>
+    <string>__OMNI_MEM_DIR__</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>0</integer>
+    <key>Hour</key>
+    <integer>22</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>OMNI_MEM_DIR</key>
+    <string>__OMNI_MEM_DIR__</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/omni-mem-weekly-check.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/omni-mem-weekly-check.log</string>
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

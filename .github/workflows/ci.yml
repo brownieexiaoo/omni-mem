@@ -1,0 +1,44 @@
+name: Single-machine checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.9'
+          - os: ubuntu-latest
+            python: '3.12'
+          - os: macos-latest
+            python: '3.12'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check local installation and demo vault offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_HOME=$(mktemp -d "$RUNNER_TEMP/home.XXXXXXXX")
+          TMP_VAULT="$(mktemp -d "$RUNNER_TEMP/vault.XXXXXXXX")/omni-mem-vault"
+          TMP_OUT=$(mktemp -d "$RUNNER_TEMP/out.XXXXXXXX")
+          export HOME="$TMP_HOME" PYTHONDONTWRITEBYTECODE=1
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=file
+          python3 -B -m unittest discover -s scripts/tests -p 'test_*.py' -v
+          python3 -B scripts/secret-guard.py --worktree
+          python3 -B scripts/weekly-check.py --dry-run --root demo/vault
+          python3 -B scripts/bootstrap.py --code-root . --vault "$TMP_VAULT" --init-vault --home "$TMP_HOME" --clients codex,pi --skip-hooks
+          python3 -B scripts/doctor.py --code-root . --root "$TMP_VAULT" --home "$TMP_HOME" --clients codex,pi
+          python3 -B scripts/build_dashboard.py --demo-only --demo-root demo/vault --out "$TMP_OUT/demo.html"

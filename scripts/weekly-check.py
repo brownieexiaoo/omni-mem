@@ -18,46 +18,20 @@ from omni_mem_core import (
     AGENTS_MAX_LINES,
     INBOX_MAX_BYTES,
     INBOX_MAX_ENTRIES,
-    RULE_FORGET_DAYS,
-    check_rule_forgetting as check_rule_forgetting,
+    archived_inbox_entries,
+    collect_diagnostics,
+    collect_explicit_ack_hits,
+    collect_latest_hits,
+    ledger_project_index,
     parse_agents,
     parse_inbox_file,
     parse_ledger,
     parse_playbooks,
     parse_profile,
+    read_telemetry_events,
+    resolve_docs_root,
     resolve_root,
 )
-
-
-def check_agents(root: Path) -> tuple[int, int, list[str]]:
-    data = parse_agents(root)
-    return data["lines"], data["bytes"], data["warnings"]
-
-
-def check_profile(
-    root: Path, today: dt.date, latest_hits: dict[str, dt.date] | None = None
-) -> tuple[list[str], list[str]]:
-    data = parse_profile(root, today, latest_hits)
-    return data["forgetting"], data["warnings"]
-
-
-def check_inbox(
-    root: Path, known_projects: set[str] | None = None
-) -> tuple[int, int, dict[str, dt.date], list[str]]:
-    data = parse_inbox_file(root / "inbox.md", known_projects, root=root)
-    return data["entries_count"], data["bytes"], data["latest_hits"], data["warnings"]
-
-
-def check_playbooks(
-    root: Path, today: dt.date, latest_hits: dict[str, dt.date] | None = None
-) -> tuple[int, list[str], list[str]]:
-    data = parse_playbooks(root, today, latest_hits)
-    return data["count"], data["forgetting"], data["warnings"]
-
-
-def check_ledger(root: Path, today: dt.date) -> tuple[int, set[str], list[str]]:
-    data = parse_ledger(root, today)
-    return data["active_count"], data["project_keys"], data["warnings"]
 
 
 def escape_applescript(text: str) -> str:
@@ -76,40 +50,75 @@ def send_macos_notification(title: str, subtitle: str, body: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="omni-mem weekly preflight check")
     parser.add_argument("--dry-run", action="store_true", help="Print report without notification")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="Path to local omni-mem vault (default: OMNI_MEM_DIR or ~/.omni-mem)",
+    )
+    parser.add_argument(
+        "--include-ack-hits",
+        action="store_true",
+        help="Opt-in: include validated local ack_rules hit dates in forgetting calculations",
+    )
     args = parser.parse_args()
 
+    try:
+        return run_check(
+            args.dry_run, include_explicit_hits=args.include_ack_hits, root=args.root
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"周体检预检失败: {exc}", file=sys.stderr)
+        return 2
+
+
+def run_check(
+    dry_run: bool, *, include_explicit_hits: bool = False, root: str | Path | None = None
+) -> int:
     today = dt.date.today()
-    root = resolve_root()
+    root = resolve_root(root)
 
-    agents_lines, agents_bytes, w_agents = check_agents(root)
-    ledger_count, project_keys, w_ledger = check_ledger(root, today)
-    inbox_entries, inbox_bytes, latest_hits, w_inbox = check_inbox(root, project_keys)
-    profile_forgetting, w_profile = check_profile(root, today, latest_hits)
-    pb_count, pb_forgetting, w_pb = check_playbooks(root, today, latest_hits)
-
-    all_forgetting = profile_forgetting + pb_forgetting
-    w_forgetting = (
-        [f"待遗忘候选(≥{RULE_FORGET_DAYS}天未命中): " + "、".join(all_forgetting)]
-        if all_forgetting
-        else []
+    agents = parse_agents(root)
+    ledger = parse_ledger(root, today)
+    inbox = parse_inbox_file(root / "inbox.md", ledger["project_keys"], root=root, include_hits=False)
+    explicit_hits = None
+    if include_explicit_hits:
+        telemetry = read_telemetry_events(root, project_index=ledger_project_index(ledger))
+        explicit_hits = collect_explicit_ack_hits(telemetry["events"])
+    latest_hits, hit_warnings = collect_latest_hits(
+        inbox["entries"], archived_inbox_entries(root), today=today, explicit_hits=explicit_hits
     )
-    warnings = w_agents + w_profile + w_inbox + w_pb + w_forgetting + w_ledger
+    profile = parse_profile(root, today, latest_hits)
+    playbooks = parse_playbooks(root, today, latest_hits)
+    errors, warnings = collect_diagnostics(agents, profile, ledger, inbox, playbooks, hit_warnings)
+    inbox_entries = inbox["entries_count"]
+    ledger_count = ledger["active_count"]
 
     report_lines = [
         f"[{dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] omni-mem 周体检预检",
         f"- 根目录: {root}",
-        f"- AGENTS.md: {agents_lines} 行 / {agents_bytes} B (上限 {AGENTS_MAX_LINES} 行 / {AGENTS_MAX_BYTES} B)",
-        f"- profile.md: 待遗忘候选 {len(profile_forgetting)} 条 (跳过基本信息、SEC-XX 与 [常驻])",
-        f"- inbox.md: {inbox_entries} 条 / {inbox_bytes} B (触发线 {INBOX_MAX_ENTRIES} 条 / {INBOX_MAX_BYTES} B)",
-        f"- playbooks/: {pb_count} 本活跃手册 (待遗忘候选 {len(pb_forgetting)} 条)",
+        f"- 项目基准目录: {resolve_docs_root()}",
+        f"- AGENTS.md: {agents['lines']} 行 / {agents['bytes']} B (上限 {AGENTS_MAX_LINES} 行 / {AGENTS_MAX_BYTES} B)",
+        f"- profile.md: 待遗忘候选 {len(profile['forgetting'])} 条 (跳过基本信息、SEC-XX 与 [常驻])",
+        f"- inbox.md: {inbox_entries} 条 / {inbox['bytes']} B (触发线 {INBOX_MAX_ENTRIES} 条 / {INBOX_MAX_BYTES} B)",
+        f"- playbooks/: {playbooks['count']} 本活跃手册 (待遗忘候选 {len(playbooks['forgetting'])} 条)",
         f"- ledger.md: {ledger_count} 个活跃项目",
+        f"- 结构错误: {'; '.join(errors) if errors else '无'}",
         f"- 预警项: {'; '.join(warnings) if warnings else '无'}",
     ]
+    if ledger["broken"]:
+        report_lines.append(
+            "- 跨机提示: 若当前为副机或新电脑（未拉齐全部项目），请勿据此误归档主力机台账；"
+            "可设置环境变量 OMNI_MEM_DOCS_ROOT 指定本机项目基准目录。"
+        )
     print("\n".join(report_lines))
 
-    if warnings:
-        subtitle = f"发现 {len(warnings)} 项待处理"
-        body = f"收件箱 {inbox_entries} 条 · " + "；".join(warnings) + "。打开任意 Agent 说「周体检」。"
+    if dry_run:
+        return int(bool(errors))
+
+    if errors or warnings:
+        subtitle = f"发现 {len(errors)} 项结构错误，{len(warnings)} 项预警"
+        body = f"收件箱 {inbox_entries} 条 · " + "；".join(errors + warnings) + "。打开任意 Agent 说「周体检」。"
     elif inbox_entries > 0:
         subtitle = f"收件箱有 {inbox_entries} 条待蒸馏"
         body = f"预检未发现阈值或路径异常，打开任意 Agent 说「周体检」生成本周提案。"
@@ -117,10 +126,12 @@ def main() -> int:
         subtitle = "预检未发现阈值或路径异常"
         body = f"收件箱 0 条，台账 {ledger_count} 个路径有效；可打开任意 Agent 说「周体检」复核低频规则。"
 
-    if not args.dry_run:
+    try:
         send_macos_notification("omni-mem 周体检提醒", subtitle, body)
-
-    return 0
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(f"周体检通知失败: {exc}", file=sys.stderr)
+        return 1 if errors else 2
+    return int(bool(errors))
 
 
 if __name__ == "__main__":

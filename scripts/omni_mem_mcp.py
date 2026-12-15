@@ -7,24 +7,23 @@ import argparse
 import datetime as dt
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 from omni_mem_core import (
-    HIT_RULE_ID_RE,
-    LEGACY_RULE_MARKER_RE,
-    RULE_DECL_RE,
-    RULE_ID_RE,
-    RULE_MARKER_RE,
     VALID_AGENTS,
     append_telemetry_event,
+    index_active_rules,
     is_forbidden_name,
-    is_forbidden_path,
+    iter_markdown_lines,
+    ledger_project_index,
     parse_ledger,
     parse_playbooks,
     parse_profile,
+    parse_rule_document,
+    read_playbook,
+    resolve_docs_root,
     resolve_project_path,
     resolve_root,
     safe_read_text,
@@ -47,8 +46,6 @@ PROFILE_HEADINGS = {
     "preferences": "跨任务协作偏好",
     "redlines": "跨项目硬红线",
 }
-H2 = re.compile(r"^##\s+(.+?)\s*$")
-PLAYBOOK_CHANGELOG = re.compile(r"^##\s+变更记录\b")
 
 
 def tool(name, description, properties, *, required=(), read_only=True):
@@ -82,7 +79,7 @@ TOOLS = {
         }, required=("query",)),
         tool("ack_rules", "Validate rule IDs and optionally record a telemetry hit; never edit Markdown.", {
             "rule_ids": {"type": "array", "items": {"type": "string"}},
-            "project_key": {"type": "string", "default": ""},
+            "project_key": {"type": ["string", "null"], "default": ""},
             "note": {"type": "string", "default": "", "description": "Optional context; not stored."},
         }, required=("rule_ids",), read_only=False),
     )
@@ -95,7 +92,10 @@ class ToolError(Exception):
 
 
 def valid_value(value, schema):
-    if type(value) is not JSON_TYPES[schema["type"]]:
+    expected = schema["type"]
+    if isinstance(expected, list):
+        return any(value is None if kind == "null" else type(value) is JSON_TYPES[kind] for kind in expected)
+    if type(value) is not JSON_TYPES[expected]:
         return False
     if "enum" in schema:
         return value in schema["enum"]
@@ -109,53 +109,23 @@ def valid_value(value, schema):
 def profile_section(markdown, heading):
     lines = markdown.splitlines(keepends=True)
     start = None
-    for index, line in enumerate(lines):
-        match = H2.match(line.strip())
-        if not match:
+    for lineno, _, title in iter_markdown_lines(lines):
+        if title is None:
             continue
         if start is not None:
-            return "".join(lines[start:index]), start + 1, index
-        if match[1] == heading:
-            start = index
+            return "".join(lines[start:lineno - 1]), start + 1, lineno - 1
+        if title == heading:
+            start = lineno - 1
     if start is None:
         return "", 1, 0
     return "".join(lines[start:]), start + 1, len(lines)
-
-
-def playbook_rule_ids(markdown):
-    """Use the core's rule markers without loading other playbooks."""
-    in_changelog = False
-    ids = {}
-    for line in markdown.splitlines():
-        stripped = line.strip()
-        if H2.match(stripped):
-            in_changelog = bool(PLAYBOOK_CHANGELOG.match(stripped))
-        if in_changelog:
-            continue
-        if RULE_MARKER_RE.search(line) or LEGACY_RULE_MARKER_RE.search(line):
-            match = RULE_ID_RE.search(line)
-        else:
-            match = RULE_DECL_RE.match(line)
-        if match:
-            ids[match[1]] = None
-    return list(ids)
-
-
-def formal_playbook_rules(root, today):
-    parsed = parse_playbooks(root, today, None)
-    by_file = {}
-    for rule in parsed["rules"]:
-        # The parser also returns synthetic line IDs for legacy, unnamed rules.
-        if HIT_RULE_ID_RE.fullmatch(rule["id"]):
-            by_file.setdefault(rule["file"], {})[rule["id"]] = None
-    return parsed["files"], by_file
 
 
 class MemoryTools:
     def __init__(self, root, agent, session, telemetry):
         self.root = root
         self.agent = agent
-        self.session = session
+        self.session = "" if session is None else session
         self.telemetry = telemetry
 
     def log(self, tool_name, file, *, event="read", rules=None, project=""):
@@ -176,11 +146,11 @@ class MemoryTools:
         markdown = safe_read_text(self.root / "profile.md", root=self.root)
         if markdown is None:
             raise ToolError("Profile is missing or unsafe to read.")
-        rules = parse_profile(self.root, dt.date.today(), None)["rules"]
+        rules = parse_rule_document(markdown.splitlines(), "profile.md", dt.date.today())["rules"]
         if section != "all":
             markdown, first, last = profile_section(markdown, PROFILE_HEADINGS[section])
             rules = (rule for rule in rules if first <= rule["line"] <= last)
-        ids = list(dict.fromkeys(rule["id"] for rule in rules))
+        ids = [rule["id"] for rule in rules]
         self.log("get_profile", "profile.md", rules=ids)
         return {"markdown": markdown, "rule_ids": ids}
 
@@ -188,22 +158,26 @@ class MemoryTools:
         ledger = parse_ledger(self.root, dt.date.today(), check_paths=False)
         if not ledger["exists"]:
             raise ToolError("Ledger is missing or unsafe to read.")
+        key = (project_key or "").strip().casefold()
         projects = [
             {**project, "resolved_path": str(resolve_project_path(project["path"]))}
-            for project in ledger["projects"]
+            for project in ledger["projects"] if not key or project["project_key"].casefold() == key
         ]
-        if project_key:
-            key = project_key.casefold()
-            projects = [project for project in projects if project["project_key"].casefold() == key]
-        self.log("get_ledger", "ledger.md", project=project_key)
-        return {"path_base": "~/my-docs/", "projects": projects}
+        matched = projects[0]["project_key"] if key and len(projects) == 1 else ""
+        self.log("get_ledger", "ledger.md", project=matched)
+        env_base = os.environ.get("OMNI_MEM_DOCS_ROOT", "").strip()
+        path_base = str(resolve_docs_root()) if env_base else "~/my-docs/"
+        return {"path_base": path_base, "projects": projects}
 
     def list_playbooks(self):
-        files, rules = formal_playbook_rules(self.root, dt.date.today())
+        parsed = parse_playbooks(self.root, dt.date.today(), None)
+        rules = {}
+        for rule in parsed["rules"]:
+            rules.setdefault(rule["file"], []).append(rule["id"])
         playbooks = []
-        for entry in files:
+        for entry in parsed["files"]:
             file = entry["file"]
-            ids = list(rules.get(file, ()))
+            ids = rules.get(file, [])
             playbooks.append({
                 "file": file, "short_code": ids[0].rsplit("-", 1)[0] if ids else "",
                 "rule_count": entry["rule_count"], "bytes": entry["bytes"], "rule_ids": ids,
@@ -217,21 +191,13 @@ class MemoryTools:
         filename = name if name.endswith(".md") else f"{name}.md"
         if filename.casefold() == "readme.md":
             raise ToolError("The playbook index is not a playbook; use list_playbooks.")
-        directory = self.root / "playbooks"
-        candidate = directory / filename
-        if is_forbidden_path(candidate):
-            raise ToolError("Unsafe playbook path.")
-        try:
-            path = resolve_root(candidate)
-        except ValueError:
-            raise ToolError("Unsafe playbook path.") from None
-        if not path.is_relative_to(directory) or path.suffix != ".md":
-            raise ToolError("Playbook must resolve to a Markdown file inside playbooks/.")
-        markdown = safe_read_text(path, root=self.root)
-        if markdown is None:
+        raw = read_playbook(self.root, filename)
+        if raw is None:
             raise ToolError("Playbook is missing or unsafe to read.")
-        ids = playbook_rule_ids(markdown)
+        markdown = raw.decode("utf-8", errors="replace")
         file = f"playbooks/{filename}"
+        parsed = parse_rule_document(markdown.splitlines(), file, dt.date.today())
+        ids = [rule["id"] for rule in parsed["rules"]]
         self.log("get_playbook", file, rules=ids)
         return {"file": file, "markdown": markdown, "rule_ids": ids}
 
@@ -243,20 +209,27 @@ class MemoryTools:
 
     def ack_rules(self, rule_ids, project_key="", note=""):
         today = dt.date.today()
-        _, playbook_rules = formal_playbook_rules(self.root, today)
-        known = {rule["id"]: rule["file"] for rule in parse_profile(self.root, today, None)["rules"]}
-        for file, ids in playbook_rules.items():
-            known.update(dict.fromkeys(ids, file))
+        key = (project_key or "").strip().casefold()
+        project = ""
+        if key and key != "global":
+            ledger = parse_ledger(self.root, today, check_paths=False)
+            project = ledger_project_index(ledger).get(key)
+            if not project:
+                raise ToolError("Unknown or ambiguous project_key.")
+        known = index_active_rules(parse_profile(self.root, today, None), parse_playbooks(self.root, today, None))
         acknowledged, unknown, files = [], [], set()
         for rule_id in dict.fromkeys(rule_ids):
-            if rule_id in known:
+            matches = known.get(rule_id)
+            if matches:
+                if len(matches) > 1:
+                    raise ToolError(f"Ambiguous active rule ID: {rule_id}.")
                 acknowledged.append(rule_id)
-                files.add(known[rule_id])
+                files.add(matches[0]["file"])
             else:
                 unknown.append(rule_id)
         recorded = bool(acknowledged) and self.log(
             "ack_rules", next(iter(files)) if len(files) == 1 else "rules",
-            event="hit", rules=acknowledged, project=project_key,
+            event="hit", rules=acknowledged, project=project,
         )
         return {"acknowledged": acknowledged, "unknown": unknown, "recorded": recorded}
 

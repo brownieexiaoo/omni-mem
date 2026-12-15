@@ -18,6 +18,8 @@ import stat
 import sys
 import tempfile
 import threading
+import unicodedata
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
@@ -31,7 +33,9 @@ from omni_mem_core import (  # noqa: E402
     _directory_fd,
     _files,
     build_snapshot,
+    is_forbidden_name,
     is_forbidden_path,
+    is_safe_regular_stat,
     parse_ledger,
     resolve_root,
     safe_read_bytes,
@@ -58,11 +62,24 @@ META_CSP_LIVE = (
 DEFAULT_TEMPLATE_PATH = REPO_ROOT / "dashboard" / "template.html"
 DEFAULT_DEMO_ROOT = REPO_ROOT / "demo" / "vault"
 DEFAULT_DEMO_TODAY = dt.date(2026, 12, 9)
-DEFAULT_OUT_PATH = REPO_ROOT / "dashboard" / "index.html"
+
+
+def default_out_path() -> Path:
+    cache_home = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(cache_home) / "omni-mem" / "dashboard" / "index.html"
+
+
+def __getattr__(name: str):
+    if name == "DEFAULT_OUT_PATH":
+        return default_out_path()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 DEFAULT_PORT = 8765
 DEFAULT_POLL_MS = 4000
 SNAPSHOT_API = "/api/snapshot"
 VAULT_PROTECTED_FILES = {"AGENTS.md", "profile.md", "ledger.md", "inbox.md"}
+VAULT_PROTECTED_NAMES = {name.casefold() for name in VAULT_PROTECTED_FILES}
 VAULT_PROTECTED_DIRS = {"playbooks", "weekly", "archive", "telemetry"}
 
 
@@ -90,6 +107,19 @@ def serialize_json_for_html(data: object) -> str:
     )
 
 
+def _path_key(path: Path) -> Path:
+    # Also guard case and Unicode aliases on case-insensitive macOS volumes.
+    return Path(unicodedata.normalize("NFD", str(path)).casefold())
+
+
+def _local_roots(root: str | Path | None) -> tuple[Path, ...]:
+    # An explicit --root does not unprotect the configured or default vault.
+    roots = [resolve_root(), resolve_root(Path.home() / ".omni-mem"), REPO_ROOT]
+    if root is not None:
+        roots.append(resolve_root(root))
+    return tuple(dict.fromkeys(roots))
+
+
 def _validate_output_target(
     path: Path,
     *,
@@ -104,43 +134,41 @@ def _validate_output_target(
         raise ValueError(f"Refusing to overwrite directory: {raw}")
     try:
         with _directory_fd(target.parent) as fd:
-            mode = os.stat(target.name, dir_fd=fd, follow_symlinks=False).st_mode
+            info = os.stat(target.name, dir_fd=fd, follow_symlinks=False)
     except FileNotFoundError:
         pass
     else:
-        if stat.S_ISLNK(mode):
+        if stat.S_ISLNK(info.st_mode):
             raise ValueError(f"Refusing to write through output symlink: {target}")
-        if stat.S_ISDIR(mode):
-            raise ValueError(f"Refusing to overwrite directory: {target}")
+        if not is_safe_regular_stat(info):
+            raise ValueError(f"Refusing to overwrite a non-regular or linked output: {target}")
 
+    key = _path_key(target)
     for pfile in protected_files:
-        if target == _checked_path(pfile):
+        if key == _path_key(_checked_path(pfile)):
             raise ValueError(f"Refusing to overwrite protected input file: {target}")
     for vroot in protected_roots:
-        resolved_root = resolve_root(vroot)
-        if target == resolved_root:
+        root = resolve_root(vroot)
+        resolved_root = _path_key(root)
+        if key == resolved_root:
             raise ValueError(f"Refusing to overwrite vault root: {target}")
-        if target.is_relative_to(resolved_root):
-            rel = target.relative_to(resolved_root)
-            if len(rel.parts) == 1 and rel.parts[0] in VAULT_PROTECTED_FILES:
+        if key.is_relative_to(resolved_root):
+            rel = key.relative_to(resolved_root)
+            if len(rel.parts) == 1 and rel.parts[0] in VAULT_PROTECTED_NAMES:
                 raise ValueError(f"Refusing to overwrite vault input file: {target}")
             if rel.parts and rel.parts[0] in VAULT_PROTECTED_DIRS:
                 raise ValueError(f"Refusing to write inside vault input directory: {target}")
+        # A vault input may itself be a symlink to an otherwise innocuous name.
+        for name in VAULT_PROTECTED_FILES | VAULT_PROTECTED_DIRS:
+            source = root / name
+            if source.is_symlink() and key.is_relative_to(_path_key(_checked_path(source))):
+                raise ValueError(f"Refusing to overwrite a linked vault input: {target}")
     return target
 
 
-def atomic_write_text(
-    path: Path,
-    content: str,
-    *,
-    mode: int = 0o644,
-    protected_roots: tuple[Path, ...] = (),
-    protected_files: tuple[Path, ...] = (),
-) -> None:
-    """Atomically write UTF-8 text via a temporary file in the target directory."""
-    target = _validate_output_target(
-        path, protected_roots=protected_roots, protected_files=protected_files
-    )
+@contextmanager
+def _stage_output(target: Path, content: str, mode: int):
+    """Publish only after all destinations have been staged successfully."""
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
     try:
@@ -158,6 +186,7 @@ def atomic_write_text(
             tmp.flush()
             os.fsync(tmp.fileno())
         os.chmod(tmp_path, mode)
+        yield
         os.replace(tmp_path, target)
     except BaseException:
         if tmp_path is not None:
@@ -177,6 +206,45 @@ def _vault_directory(path: str | Path) -> Path | None:
         return None
 
 
+def _check_demo_tree(directory: Path) -> None:
+    # Do not follow links, including links inside an otherwise genuine fixture.
+    with _directory_fd(directory) as fd, os.scandir(fd) as entries:
+        for entry in entries:
+            if is_forbidden_name(entry.name):
+                raise ValueError("Forbidden name in demo fixture")
+            info = entry.stat(follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode):
+                _check_demo_tree(directory / entry.name)
+            elif not is_safe_regular_stat(info):
+                raise ValueError("Demo fixture must contain only unlinked regular files")
+
+
+def _demo_directory(
+    demo_root: str | Path | None, *, demo_only: bool, root: str | Path | None
+) -> Path | None:
+    if not demo_only:
+        return _vault_directory(demo_root) if demo_root is not None else None
+    if demo_root is None:
+        raise FileNotFoundError("Demo vault directory not specified")
+    demo = Path(demo_root).expanduser().absolute()
+    if demo != DEFAULT_DEMO_ROOT or _checked_path(demo) != demo:
+        raise ValueError("--demo-only requires the bundled demo/vault without symlinks")
+
+    demo_key = _path_key(demo)
+    repo_key = _path_key(REPO_ROOT)
+    for local in _local_roots(root):
+        # The public sync builds from a repo that is itself OMNI_MEM_DIR.
+        local_key = _path_key(local)
+        if (
+            local_key.is_relative_to(demo_key)
+            or (demo_key.is_relative_to(local_key) and local_key != repo_key)
+            or (local.exists() and demo.samefile(local))
+        ):
+            raise ValueError("Demo fixture overlaps a local vault")
+    _check_demo_tree(demo)
+    return demo
+
+
 def _file_fingerprint(
     path: Path, *, root: Path | None = None
 ) -> tuple[int, int, int, int] | None:
@@ -188,7 +256,7 @@ def _file_fingerprint(
             info = os.stat(resolved.name, dir_fd=fd, follow_symlinks=False)
     except (OSError, ValueError, RuntimeError):
         return None
-    if stat.S_ISREG(info.st_mode):
+    if is_safe_regular_stat(info):
         return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
     return None
 
@@ -232,17 +300,18 @@ def build_payload(
     demo_today: dt.date | None = None,
     live_api: str | None = None,
     poll_interval_ms: int = DEFAULT_POLL_MS,
+    include_explicit_hits: bool = False,
 ) -> tuple[dict, dict]:
     """Build the dashboard bundle payload and primary snapshot.
 
-    In --demo-only mode, local vault data is never read or referenced.
+    In --demo-only mode, local vault paths are checked only as metadata.
     The bundled synthetic demo uses DEFAULT_DEMO_TODAY unless overridden via demo_today.
     Returns (payload, primary_snapshot).
     """
     if default_mode not in {"local", "demo"}:
         raise ValueError(f"Invalid default_mode: {default_mode!r}")
 
-    demo_path = _vault_directory(demo_root) if demo_root is not None else None
+    demo_path = _demo_directory(demo_root, demo_only=demo_only, root=root)
     effective_demo_today = demo_today if demo_today is not None else (
         today if (demo_only and today is not None) else DEFAULT_DEMO_TODAY
     )
@@ -255,6 +324,7 @@ def build_payload(
             source_label="local",
             check_paths=True,
             redact_root=False,
+            include_explicit_hits=include_explicit_hits,
         )
 
     if demo_path is not None:
@@ -264,9 +334,8 @@ def build_payload(
             source_label="demo",
             check_paths=False,
             redact_root=True,
+            include_explicit_hits=include_explicit_hits,
         )
-    elif demo_only:
-        raise FileNotFoundError(f"Demo vault directory not found: {demo_root}")
     elif default_mode == "demo":
         raise FileNotFoundError(
             f"Demo vault directory not found for --default-mode demo: {demo_root}"
@@ -353,7 +422,7 @@ def create_read_only_server(
         with cache_lock:
             date = dt.date.today()
             local_root = None if demo_only else resolve_root(root)
-            demo_path = _vault_directory(demo_root) if demo_root is not None else None
+            demo_path = _demo_directory(demo_root, demo_only=demo_only, root=root)
             key = (
                 date,
                 compute_vault_fingerprint(local_root, include_ledger_paths=True)
@@ -364,7 +433,7 @@ def create_read_only_server(
             )
             if force or cache is None or key != cache_key:
                 payload, _ = build_payload(
-                    root=local_root,
+                    root=root,
                     demo_root=demo_path,
                     default_mode=default_mode,
                     demo_only=demo_only,
@@ -498,12 +567,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--demo-root",
         default=str(DEFAULT_DEMO_ROOT),
-        help="Path to synthetic demo vault (default: repo_root/demo/vault).",
+        help="Path to synthetic demo vault (--demo-only requires the bundled repo_root/demo/vault).",
     )
     parser.add_argument(
+        "-o",
         "--out",
-        default=str(DEFAULT_OUT_PATH),
-        help="Output HTML file path (default: repo_root/dashboard/index.html).",
+        default=None,
+        help=(
+            "Output HTML file path (default: "
+            "$XDG_CACHE_HOME/omni-mem/dashboard/index.html, or "
+            "~/.cache/omni-mem/dashboard/index.html)."
+        ),
     )
     parser.add_argument(
         "--json-out",
@@ -532,6 +606,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=parse_iso_date,
         default=None,
         help=f"Optional YYYY-MM-DD reference date for the synthetic demo vault (default: {DEFAULT_DEMO_TODAY.isoformat()}).",
+    )
+    parser.add_argument(
+        "--include-ack-hits",
+        action="store_true",
+        help="Opt-in: include validated local ack_rules hit dates in forgetting calculations.",
     )
     parser.add_argument(
         "--serve",
@@ -570,43 +649,39 @@ def main(argv: list[str] | None = None) -> int:
         demo_only=args.demo_only,
         today=args.today,
         demo_today=args.demo_today,
+        include_explicit_hits=args.include_ack_hits,
     )
     payload, primary_snapshot = build_payload(**build_options)
 
-    protected_roots_list: list[Path] = []
-    if not args.demo_only:
-        protected_roots_list.append(resolve_root(args.root))
+    protected_roots = _local_roots(args.root)
     demo_vault = _vault_directory(demo_root_path) if demo_root_path is not None else None
     if demo_vault is not None:
-        protected_roots_list.append(demo_vault)
-    protected_roots = tuple(protected_roots_list)
-    protected_files = (DEFAULT_TEMPLATE_PATH,)
+        protected_roots += (demo_vault,)
+
+    def output_target(path: str) -> Path:
+        return _validate_output_target(
+            Path(path), protected_roots=protected_roots, protected_files=(DEFAULT_TEMPLATE_PATH,)
+        )
+
+    out_path = output_target(args.out if args.out is not None else default_out_path())
+    json_path = output_target(args.json_out) if args.json_out is not None else None
+    if json_path is not None:
+        html_key, json_key = _path_key(out_path), _path_key(json_path)
+        if html_key.is_relative_to(json_key) or json_key.is_relative_to(html_key):
+            raise ValueError("HTML and JSON output paths must be distinct and non-overlapping")
 
     file_mode = 0o644 if args.demo_only else 0o600
     html_output = render_dashboard_html(payload, DEFAULT_TEMPLATE_PATH)
-    out_path = Path(args.out).expanduser()
-    atomic_write_text(
-        out_path,
-        html_output,
-        mode=file_mode,
-        protected_roots=protected_roots,
-        protected_files=protected_files,
-    )
-
-    if args.json_out:
-        json_text = json.dumps(primary_snapshot, ensure_ascii=False, indent=2) + "\n"
-        atomic_write_text(
-            Path(args.json_out).expanduser(),
-            json_text,
-            mode=file_mode,
-            protected_roots=protected_roots,
-            protected_files=protected_files,
-        )
+    with ExitStack() as outputs:
+        outputs.enter_context(_stage_output(out_path, html_output, file_mode))
+        if json_path is not None:
+            json_text = json.dumps(primary_snapshot, ensure_ascii=False, indent=2) + "\n"
+            outputs.enter_context(_stage_output(json_path, json_text, file_mode))
 
     mode_desc = "demo-only" if args.demo_only else f"default={payload['default_mode']}"
-    print(f"Built omni-mem dashboard ({mode_desc}) -> {_checked_path(out_path)}")
-    if args.json_out:
-        print(f"Wrote JSON snapshot -> {_checked_path(Path(args.json_out))}")
+    print(f"Built omni-mem dashboard ({mode_desc}) -> {out_path}")
+    if json_path is not None:
+        print(f"Wrote JSON snapshot -> {json_path}")
 
     if args.serve:
         server = create_read_only_server(

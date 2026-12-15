@@ -2158,8 +2158,12 @@
         if (e.id) entriesById.set(e.id, e);
       }
       const rulesById = new Map();
+      const rulesByKey = new Map();
       for (const r of (snap.rules || [])) {
-        if (r.id) rulesById.set(r.id, r);
+        if (!r.id) continue;
+        if (!rulesById.has(r.id)) rulesById.set(r.id, []);
+        rulesById.get(r.id).push(r);
+        rulesByKey.set(ruleKey(r), r);
       }
       const projectsByKey = new Map();
       for (const p of (snap.ledger || [])) {
@@ -2179,10 +2183,50 @@
           }
         }
       }
-      return { entriesById, rulesById, projectsByKey, proposalsByKey, allProposals };
+      return { entriesById, rulesById, rulesByKey, projectsByKey, proposalsByKey, allProposals };
     }
 
     let INDEX = null;
+
+    function ruleKey(rule) {
+      return JSON.stringify([rule.archive_file || rule.file, rule.line, rule.id]);
+    }
+
+    function ruleLocation(rule) {
+      return (rule.archive_file || rule.file) + (rule.line ? ":L" + rule.line : "");
+    }
+
+    // ID-only references have no source position. Never infer one from snapshot order.
+    function resolveRule(id) {
+      const group = INDEX.rulesById.get(id);
+      if (!group) return null;
+      if (group.length === 1) return group[0];
+      let active = null;
+      for (const rule of group) {
+        if (rule.status === "retired") continue;
+        if (active) return null;
+        active = rule;
+      }
+      return active;
+    }
+
+    function ruleAttrs(rule) {
+      return 'data-action="open-rule" data-rule-id="' + escapeHtml(rule.id)
+        + '" data-rule-key="' + escapeHtml(ruleKey(rule)) + '"';
+    }
+
+    function ruleLink(rule, label = rule.id) {
+      return '<button type="button" class="link-chip" ' + ruleAttrs(rule)
+        + ' title="' + escapeHtml(ruleLocation(rule)) + '">' + escapeHtml(label) + '</button>';
+    }
+
+    function ruleReferenceLink(id) {
+      const rule = resolveRule(id);
+      if (rule) return ruleLink(rule);
+      const label = INDEX.rulesById.has(id) ? id + " · ID 有歧义，请选择声明" : id;
+      return '<button type="button" class="link-chip" data-action="open-rule" data-rule-id="'
+        + escapeHtml(id) + '">' + escapeHtml(label) + '</button>';
+    }
 
     // --- 3. Header Rendering ---
     function renderTopbar(snap) {
@@ -2876,7 +2920,7 @@
         let stroke = (Number(e.hit_events) || 0) > 0 ? "#34d399" : "#38bdf8";
         let dash = "";
         if (e.target.startsWith("rule:")) {
-          const ruleObj = INDEX.rulesById.get(e.target.slice(5));
+          const ruleObj = resolveRule(e.target.slice(5));
           if (ruleObj && ruleObj.status === "forgetting") { stroke = "#f43f5e"; dash = "5 4"; }
           else if (ruleObj && ruleObj.status === "approaching") { stroke = "#f59e0b"; dash = "5 4"; }
         }
@@ -2954,9 +2998,10 @@
           });
         } else {
           if (item.kind === "rule") {
-            const r = INDEX.rulesById.get(item.label);
-            accent = r ? (r.status === "forgetting" ? "#f43f5e" : r.status === "approaching" ? "#f59e0b" : r.status === "permanent" ? "#38bdf8" : "#34d399") : "#34d399";
-            subText = r ? ((STATUS_LABELS[r.status] || r.status) + " · " + truncate(r.file, 22)) : "规则命中";
+            const r = resolveRule(item.label);
+            const ambiguous = !r && INDEX.rulesById.has(item.label);
+            accent = ambiguous ? "#f59e0b" : r ? (r.status === "forgetting" ? "#f43f5e" : r.status === "approaching" ? "#f59e0b" : r.status === "permanent" ? "#38bdf8" : "#34d399") : "#34d399";
+            subText = r ? ((STATUS_LABELS[r.status] || r.status) + " · " + truncate(ruleLocation(r), 22)) : ambiguous ? "规则 ID 有歧义" : "规则命中";
           } else {
             accent = "#34d399";
             subText = "活跃项目 · project_key";
@@ -3100,8 +3145,12 @@
         + (maxInboxRatio * 100).toFixed(0) + "%（"
         + (paceAhead ? "累积速度快于周节拍，建议关注是否提前蒸馏" : "累积节奏处于本周正常节拍内") + "）。";
 
-      const ledgerRatio = (ledger.active_count || 0) / Math.max(1, ledger.max_active || 12);
+      const ledgerCount = ledger.active_count || 0;
+      const ledgerLimit = ledger.max_active ?? 12;
+      const ledgerRatio = ledgerCount / Math.max(1, ledgerLimit);
+      const ledgerOver = ledgerCount > ledgerLimit;
       const ledgerPills = [];
+      if (ledgerOver) ledgerPills.push('<span class="pill danger mono">活跃项目超限 ' + (ledgerCount - ledgerLimit) + ' 项</span>');
       if ((ledger.broken || []).length) ledgerPills.push('<span class="pill danger mono">失效路径 ' + ledger.broken.length + '</span>');
       if ((ledger.stale || []).length) ledgerPills.push('<span class="pill danger mono">停滞 ' + ledger.stale.length + '</span>');
       if ((ledger.missing_date || []).length) ledgerPills.push('<span class="pill warn mono">缺日期 ' + ledger.missing_date.length + '</span>');
@@ -3198,8 +3247,8 @@
         + '      <div style="display:flex;gap:5px;flex-wrap:wrap">' + ledgerPills.join("") + '</div>'
         + '    </div>'
         + '    <div class="meter-row">'
-        + '      <div class="meter-meta"><span>活跃项目数（停滞红线 &gt;' + escapeHtml(ledger.stale_days || 45) + ' 天）</span><span class="mono">' + escapeHtml(ledger.active_count || 0) + ' / ' + escapeHtml(ledger.max_active || 12) + ' 项</span></div>'
-        + '      <div class="meter-track"><div class="meter-fill ' + meterColorClass(ledgerRatio, 0.8, 1.01) + '" style="width:' + clamp(ledgerRatio * 100, 0, 100).toFixed(1) + '%"></div></div>'
+        + '      <div class="meter-meta"><span>活跃项目数（停滞红线 &gt;' + escapeHtml(ledger.stale_days || 45) + ' 天）</span><span class="mono">' + escapeHtml(ledgerCount) + ' / ' + escapeHtml(ledgerLimit) + ' 项</span></div>'
+        + '      <div class="meter-track"><div class="meter-fill ' + (ledgerOver ? "danger" : ledgerRatio >= 0.8 ? "warn" : "slate") + '" style="width:' + clamp(ledgerRatio * 100, 0, 100).toFixed(1) + '%"></div></div>'
         + '    </div>'
         + '  </div>'
         // playbooks
@@ -3246,13 +3295,13 @@
               const daysColor = item.status === "forgetting" ? "var(--accent-danger)"
                 : item.status === "approaching" ? "var(--accent-warn)" : "var(--text-primary)";
 
-              return '<button type="button" class="decay-row" data-action="open-rule" data-rule-id="' + escapeHtml(item.id) + '">'
+              return '<button type="button" class="decay-row" ' + ruleAttrs(item) + '>'
                 + '<div class="decay-id-col">'
                 + '  <div class="decay-id-line">'
                 + '    <span class="mono" style="font-weight:600;font-size:12px">' + escapeHtml(item.id) + '</span>'
                 + (badgeCls ? '<span class="pill ' + badgeCls + '" style="padding:0 6px;font-size:10px">' + escapeHtml(STATUS_LABELS[item.status] || item.status) + '</span>' : '')
                 + '  </div>'
-                + '  <span class="decay-file mono">' + escapeHtml(item.file) + '</span>'
+                + '  <span class="decay-file mono">' + escapeHtml(ruleLocation(item)) + '</span>'
                 + '</div>'
                 + '<div class="decay-track" title="静置 ' + escapeHtml(hasIdle ? idle + " 天" : "未知") + ' · 逼近线 ' + escapeHtml(item.approaching_days) + '天 / 遗忘线 ' + escapeHtml(item.forget_days) + '天">'
                 + '  <div class="meter-fill ' + fillCls + '" style="width:' + pct.toFixed(1) + '%"></div>'
@@ -3270,7 +3319,7 @@
 
       const permHtml = permanentRules.length
         ? permanentRules.map(r =>
-            '<button type="button" class="rule-chip" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '" title="' + escapeHtml(r.text) + '">'
+            '<button type="button" class="rule-chip" ' + ruleAttrs(r) + ' title="' + escapeHtml(ruleLocation(r) + " · " + r.text) + '">'
             + '<span class="status-dot info"></span>'
             + '<span>' + escapeHtml(r.id) + '</span>'
             + '<span style="color:var(--text-muted);font-size:10px">常驻</span>'
@@ -3280,7 +3329,7 @@
 
       const retiredHtml = retiredRules.length
         ? retiredRules.map(r =>
-            '<button type="button" class="rule-chip retired" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '" title="' + escapeHtml((r.reason || "") + " · " + (r.text || "")) + '">'
+            '<button type="button" class="rule-chip retired" ' + ruleAttrs(r) + ' title="' + escapeHtml(ruleLocation(r) + " · " + (r.reason || "") + " · " + (r.text || "")) + '">'
             + '<span class="rule-chip-id">' + escapeHtml(r.id) + '</span>'
             + (r.retired_date ? '<span style="font-size:10px;color:var(--text-muted)">' + escapeHtml(r.retired_date) + '</span>' : '')
             + '</button>'
@@ -3558,7 +3607,7 @@
         if (state.ruleNamespace !== "all" && ruleNamespaceOf(r.id) !== state.ruleNamespace) return false;
         if (state.ruleHealth !== "all" && r.status !== state.ruleHealth) return false;
         if (q) {
-          const hay = [r.id, r.file, r.text, r.source_inb_id, (r.tags || []).join(" ")].join(" ").toLowerCase();
+          const hay = [r.id, r.file, ruleLocation(r), r.text, r.source_inb_id, (r.tags || []).join(" ")].join(" ").toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -3580,10 +3629,10 @@
         ? '<div class="table-wrap"><table class="data-table">'
           + '<thead><tr><th>规则ID</th><th>状态</th><th>载体文件</th><th>规则摘要</th><th>有效活跃 / 静置</th><th>来源</th></tr></thead><tbody>'
           + filtered.map(r => ''
-            + '<tr class="clickable-row" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '">'
+            + '<tr class="clickable-row" ' + ruleAttrs(r) + '>'
             + '  <td class="mono" style="font-weight:600;white-space:nowrap">' + escapeHtml(r.id) + '</td>'
             + '  <td>' + ruleStatusPill(r) + '</td>'
-            + '  <td class="mono" style="font-size:11.5px;white-space:nowrap">' + escapeHtml(r.file || "—") + '</td>'
+            + '  <td class="mono" style="font-size:11.5px;white-space:nowrap">' + escapeHtml(ruleLocation(r)) + '</td>'
             + '  <td>' + escapeHtml(truncate(r.text || "—", 90)) + '</td>'
             + '  <td class="mono" style="white-space:nowrap">' + escapeHtml(r.effective_active_date || r.retired_date || "—")
             + '    <div class="cell-secondary">' + (r.status === "permanent" ? "豁免衰减" : r.status === "retired" ? "已退役" : (r.idle_days != null ? escapeHtml(r.idle_days) + " 天未命中" : "—")) + '</div></td>'
@@ -3716,9 +3765,7 @@
       if (!entry) return;
       state.drawerTarget = { kind: "entry", id: entry.id || null, raw_text: entry.raw_text || entry.summary || "" };
       const linkedRulesHtml = (entry.linked_rules || []).length
-        ? '<div style="display:flex;flex-wrap:wrap;gap:6px">' + entry.linked_rules.map(rid =>
-            '<button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(rid) + '">' + escapeHtml(rid) + '</button>'
-          ).join("") + '</div>'
+        ? '<div style="display:flex;flex-wrap:wrap;gap:6px">' + entry.linked_rules.map(ruleReferenceLink).join("") + '</div>'
         : '<span style="font-size:12px;color:var(--text-muted)">无关联规则</span>';
 
       const linkedPropsHtml = (entry.linked_proposals || []).length
@@ -3760,16 +3807,38 @@
       );
     }
 
-    function openRuleDrawer(ruleId) {
+    function openRuleDrawer(ruleId, key = null) {
       const snap = currentSnap();
-      const rule = INDEX.rulesById.get(ruleId);
-      state.drawerTarget = { kind: "rule", id: ruleId };
+      const rule = key ? INDEX.rulesByKey.get(key) : resolveRule(ruleId);
+      if (key && !rule) {
+        closeDrawer();
+        return;
+      }
+      state.drawerTarget = { kind: "rule", id: ruleId, key: rule ? ruleKey(rule) : null };
+      if (!rule && INDEX.rulesById.has(ruleId)) {
+        const choices = INDEX.rulesById.get(ruleId).map(r =>
+          '<div class="evidence-card"><div class="evidence-head">' + ruleLink(r, ruleLocation(r))
+          + ruleStatusPill(r) + '</div><div class="evidence-body">' + escapeHtml(r.text) + '</div></div>'
+        ).join("");
+        openDrawer('<span class="status-dot warn"></span><span>规则 ID 有歧义</span>', ruleId,
+          '<div class="drawer-section"><div class="drawer-section-title">多条声明共用此 ID，请选择来源文件和行号</div>' + choices + '</div>');
+        return;
+      }
       if (!rule) {
         openDrawer('<span class="status-dot slate"></span><span>RULE</span>', ruleId, '<div class="empty-state-inline">当前快照中未找到规则 ' + escapeHtml(ruleId) + ' 的正式声明（可能已在提案中被跳过未落盘）。</div>');
         return;
       }
 
-      const sourceEntry = rule.source_inb_id ? INDEX.entriesById.get(rule.source_inb_id) : null;
+      function splitSourceIds(raw) {
+        if (!raw) return [];
+        const matches = String(raw).match(/INB-\d{8}-\d{2}/g);
+        if (matches && matches.length) return Array.from(new Set(matches));
+        return Array.from(new Set(
+          String(raw).split(/[,，、;；]+/).map(s => s.trim().replace(/^`|`$/g, "")).filter(s => s && !["—", "-", "无"].includes(s))
+        ));
+      }
+
+      const sourceIds = splitSourceIds(rule.source_inb_id);
       const citingEntries = (snap.entries || []).filter(e =>
         (e.rule_ids || []).includes(rule.id) || (e.linked_rules || []).includes(rule.id)
       );
@@ -3780,13 +3849,16 @@
         : rule.status === "permanent" ? "info"
         : rule.status === "retired" ? "dashed" : "ok";
 
-      const sourceHtml = rule.source_inb_id
-        ? (sourceEntry
-          ? '<div class="evidence-card">'
-            + '<div class="evidence-head"><button type="button" class="link-chip" data-action="open-entry" data-entry-key="' + escapeHtml(sourceEntry.id) + '">' + escapeHtml(sourceEntry.id) + '</button><span class="mono" style="font-size:11px;color:var(--text-muted)">' + escapeHtml(sourceEntry.file) + '</span></div>'
-            + '<pre class="raw-block">' + escapeHtml(sourceEntry.raw_text || sourceEntry.summary) + '</pre>'
-            + '</div>'
-          : '<span class="mono" style="font-size:12px;color:var(--text-secondary)">' + escapeHtml(rule.source_inb_id) + '（原始记录未在当前可见归档中）</span>')
+      const sourceHtml = sourceIds.length
+        ? sourceIds.map(sid => {
+            const sourceEntry = INDEX.entriesById.get(sid);
+            return sourceEntry
+              ? '<div class="evidence-card">'
+                + '<div class="evidence-head"><button type="button" class="link-chip" data-action="open-entry" data-entry-key="' + escapeHtml(sourceEntry.id) + '">' + escapeHtml(sourceEntry.id) + '</button><span class="mono" style="font-size:11px;color:var(--text-muted)">' + escapeHtml(sourceEntry.file) + '</span></div>'
+                + '<pre class="raw-block">' + escapeHtml(sourceEntry.raw_text || sourceEntry.summary) + '</pre>'
+                + '</div>'
+              : '<span class="mono" style="font-size:12px;color:var(--text-secondary)">' + escapeHtml(sid) + '（原始记录未在当前可见归档中）</span>';
+          }).join("")
         : '<span style="font-size:12px;color:var(--text-muted)">无显式 [源自:INB-...] 标记</span>';
 
       const citingHtml = citingEntries.length
@@ -3810,7 +3882,7 @@
 
       const body = ''
         + '<div class="kv-grid">'
-        + '  <div class="kv-item"><span class="kv-label">来源文件</span><span class="kv-value mono">' + escapeHtml((rule.archive_file || rule.file) + (rule.line ? ":L" + rule.line : "")) + '</span></div>'
+        + '  <div class="kv-item"><span class="kv-label">来源文件</span><span class="kv-value mono">' + escapeHtml(ruleLocation(rule)) + '</span></div>'
         + '  <div class="kv-item"><span class="kv-label">当前状态</span><span class="kv-value"><span class="pill ' + statusCls + '">' + escapeHtml(STATUS_LABELS[rule.status] || rule.status) + '</span></span></div>'
         + '  <div class="kv-item"><span class="kv-label">生效 / 末次活跃</span><span class="kv-value mono">' + escapeHtml((rule.effective_date || "—") + " / " + (rule.effective_active_date || rule.active_date || "—")) + '</span></div>'
         + '  <div class="kv-item"><span class="kv-label">静置天数</span><span class="kv-value mono">' + (rule.idle_days !== null && rule.idle_days !== undefined ? escapeHtml(rule.idle_days) + " 天" : (rule.status === "permanent" ? "常驻免衰减" : "—")) + '</span></div>'
@@ -3824,6 +3896,8 @@
         + '  <div class="drawer-section-title"><span>晋升来源血缘 (INB-)</span></div>'
         + sourceHtml
         + '</div>'
+        + (INDEX.rulesById.get(rule.id).length > 1
+          ? '<div class="pill warn">以下提案与引用按 ID 关联，可能涉及同名声明</div>' : '')
         + (propsHtml ? '<div class="drawer-section"><div class="drawer-section-title"><span>相关周体检提案</span></div>' + propsHtml + '</div>' : '')
         + '<div class="drawer-section">'
         + '  <div class="drawer-section-title"><span>命中与引用记录（' + citingEntries.length + '）</span></div>'
@@ -3841,8 +3915,11 @@
       const prop = INDEX.proposalsByKey.get(propKey);
       if (!prop) return;
       state.drawerTarget = { kind: "proposal", key: propKey };
-      const sourceEntry = prop.source_id ? INDEX.entriesById.get(prop.source_id) : null;
-      const targetRule = prop.rule_id ? INDEX.rulesById.get(prop.rule_id) : null;
+      const propSourceIds = prop.source_id
+        ? Array.from(new Set(String(prop.source_id).match(/INB-\d{8}-\d{2}/g) || [String(prop.source_id).trim()]))
+        : [];
+      const sourceEntries = propSourceIds.map(sid => INDEX.entriesById.get(sid)).filter(Boolean);
+      const targetRule = resolveRule(prop.rule_id);
 
       const kindMap = { promotions: "待晋升提案", compressions: "待压缩提案", forgettings: "待遗忘提案" };
 
@@ -3860,14 +3937,20 @@
         + '  <div class="drawer-section-title"><span>提案内容</span></div>'
         + '  <pre class="raw-block">' + escapeHtml(prop.summary || prop.action || prop.destination || "") + '</pre>'
         + '</div>'
-        + (sourceEntry
-          ? '<div class="drawer-section"><div class="drawer-section-title"><span>来源收件箱原文 (raw_text)</span><button type="button" class="link-chip" data-action="open-entry" data-entry-key="' + escapeHtml(sourceEntry.id) + '">' + escapeHtml(sourceEntry.id) + '</button></div>'
-            + '<pre class="raw-block">' + escapeHtml(sourceEntry.raw_text || sourceEntry.summary) + '</pre></div>'
+        + (sourceEntries.length
+          ? '<div class="drawer-section"><div class="drawer-section-title"><span>来源收件箱原文 (raw_text)</span></div>'
+            + sourceEntries.map(se =>
+                '<div class="evidence-card">'
+                + '<div class="evidence-head"><button type="button" class="link-chip" data-action="open-entry" data-entry-key="' + escapeHtml(se.id) + '">' + escapeHtml(se.id) + '</button><span class="mono" style="font-size:11px;color:var(--text-muted)">' + escapeHtml(se.file) + '</span></div>'
+                + '<pre class="raw-block">' + escapeHtml(se.raw_text || se.summary) + '</pre>'
+                + '</div>'
+              ).join("")
+            + '</div>'
           : '')
         + (targetRule
-          ? '<div class="drawer-section"><div class="drawer-section-title"><span>对应正式/退役规则</span><button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(targetRule.id) + '">' + escapeHtml(targetRule.id) + '</button></div>'
+          ? '<div class="drawer-section"><div class="drawer-section-title"><span>对应正式/退役规则</span>' + ruleLink(targetRule) + '</div>'
             + '<pre class="raw-block">' + escapeHtml("**" + targetRule.id + "**：" + targetRule.text) + '</pre></div>'
-          : '');
+          : INDEX.rulesById.has(prop.rule_id) ? ruleReferenceLink(prop.rule_id) : '');
 
       openDrawer(
         '<span class="status-dot ' + (prop.status === "approved" ? "ok" : prop.status === "skipped" ? "slate" : "warn") + '"></span><span>' + escapeHtml(kindMap[prop.kind] || "WEEKLY PROPOSAL") + '</span>',
@@ -3951,16 +4034,17 @@
               : '')
             + '</div>';
         }
-        const rule = INDEX.rulesById.get(evId);
+        const rule = resolveRule(evId);
         if (rule) {
           return '<div class="evidence-card">'
             + '<div class="evidence-head">'
-            + '  <button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(rule.id) + '">' + escapeHtml(rule.id) + '</button>'
-            + '  <span class="mono" style="font-size:11px;color:var(--text-muted)">' + escapeHtml(rule.archive_file || rule.file) + '</span>'
+            + ruleLink(rule)
+            + '  <span class="mono" style="font-size:11px;color:var(--text-muted)">' + escapeHtml(ruleLocation(rule)) + '</span>'
             + '</div>'
             + '<pre class="raw-block">' + escapeHtml("**" + rule.id + "**：" + rule.text) + '</pre>'
             + '</div>';
         }
+        if (INDEX.rulesById.has(evId)) return '<div class="evidence-card">' + ruleReferenceLink(evId) + '</div>';
         return '<div class="evidence-card"><span class="mono">' + escapeHtml(evId) + '</span></div>';
       }).join("");
     }
@@ -4020,10 +4104,12 @@
 
         let extraHtml = "";
         if (edge.target.startsWith("rule:")) {
-          const rule = INDEX.rulesById.get(dstLabel);
+          const rule = resolveRule(dstLabel);
           if (rule) {
-            extraHtml = '<div class="drawer-section"><div class="drawer-section-title"><span>目标规则源码</span><button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(rule.id) + '">展开完整血缘</button></div>'
+            extraHtml = '<div class="drawer-section"><div class="drawer-section-title"><span>目标规则源码</span>' + ruleLink(rule, "展开完整血缘") + '</div>'
               + '<pre class="raw-block">' + escapeHtml("**" + rule.id + "**：" + rule.text) + '</pre></div>';
+          } else if (INDEX.rulesById.has(dstLabel)) {
+            extraHtml = '<div class="drawer-section">' + ruleReferenceLink(dstLabel) + '</div>';
           }
         } else if (edge.target.startsWith("project:")) {
           const proj = INDEX.projectsByKey.get(dstLabel);
@@ -4035,9 +4121,7 @@
           const fileRules = (snap.rules || []).filter(r => r.file === dstLabel && r.status !== "retired");
           if (fileRules.length) {
             extraHtml = '<div class="drawer-section"><div class="drawer-section-title"><span>该载体包含的活跃规则（' + fileRules.length + '）</span></div>'
-              + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + fileRules.map(r =>
-                  '<button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '">' + escapeHtml(r.id) + '</button>'
-                ).join("") + '</div></div>';
+              + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + fileRules.map(r => ruleLink(r)).join("") + '</div></div>';
           }
         }
 
@@ -4089,15 +4173,13 @@
             r.status !== "retired" && (nodeId === "profile" ? r.file === "profile.md" : r.file.startsWith("playbooks/"))
           );
           extraSection = '<div class="drawer-section"><div class="drawer-section-title"><span>当前生效规则（' + matchedRules.length + '）</span></div>'
-            + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + matchedRules.map(r =>
-                '<button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '">' + escapeHtml(r.id) + '</button>'
-              ).join("") + '</div></div>';
+            + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + matchedRules.map(r => ruleLink(r)).join("") + '</div></div>';
         } else if (nodeId === "retired") {
           const retRules = (snap.rules || []).filter(r => r.status === "retired");
           const archProjs = (snap.ledger || []).filter(p => p.status === "archived");
           extraSection = '<div class="drawer-section"><div class="drawer-section-title"><span>退役规则与归档项目</span></div>'
             + '<div style="display:flex;flex-wrap:wrap;gap:6px">'
-            + retRules.map(r => '<button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '">' + escapeHtml(r.id) + '</button>').join("")
+            + retRules.map(r => ruleLink(r)).join("")
             + archProjs.map(p => '<button type="button" class="link-chip" data-action="open-project" data-project-key="' + escapeHtml(p.project_key) + '">' + escapeHtml(p.project_key) + '</button>').join("")
             + '</div></div>';
         } else if (nodeId === "ledger") {
@@ -4184,7 +4266,7 @@
       const rulesHtml = matchedRules.length
         ? matchedRules.map(r =>
             '<div class="evidence-card">'
-            + '<div class="evidence-head"><button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '">' + escapeHtml(r.id) + '</button><span class="pill ' + (r.status === "forgetting" ? "danger" : r.status === "approaching" ? "warn" : r.status === "permanent" ? "info" : "ok") + '">' + escapeHtml(STATUS_LABELS[r.status] || r.status) + '</span></div>'
+            + '<div class="evidence-head">' + ruleLink(r) + ruleStatusPill(r) + '</div>'
             + '<div style="font-size:12.2px;color:var(--text-secondary)">' + escapeHtml(r.text) + '</div>'
             + '</div>'
           ).join("")
@@ -4218,7 +4300,7 @@
             ).join("") : '<span style="font-size:12px;color:var(--text-muted)">尚无活跃手册</span>')
           + '</div>'
           + '<div class="drawer-section"><div class="drawer-section-title"><span>手册规则（' + pbRules.length + '）</span></div>'
-          + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + pbRules.map(r => '<button type="button" class="link-chip" data-action="open-rule" data-rule-id="' + escapeHtml(r.id) + '">' + escapeHtml(r.id) + '</button>').join("") + '</div></div>';
+          + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + pbRules.map(r => ruleLink(r)).join("") + '</div></div>';
       } else if (segKey === "ledger") {
         const active = (snap.ledger || []).filter(p => p.status !== "archived");
         detailHtml = '<div class="drawer-section"><div class="drawer-section-title"><span>活跃项目（' + active.length + '）</span></div>'
@@ -4302,7 +4384,7 @@
     // --- 10. Full Render, Live Polling & Event Delegation ---
     const FOCUS_DATA_ATTRS = [
       "data-action", "data-tab", "data-mode", "data-flow", "data-scope",
-      "data-spotlight", "data-rule-id", "data-entry-key", "data-proposal-key",
+      "data-spotlight", "data-rule-id", "data-rule-key", "data-entry-key", "data-proposal-key",
       "data-project-key", "data-node-id", "data-edge-idx", "data-seg-key",
       "data-file", "data-warning-idx"
     ];
@@ -4312,11 +4394,7 @@
       if (!active || active === document.body || active === document.documentElement) {
         return null;
       }
-      // renderAll() never mutates #detail-drawer directly; refreshOpenDrawer() handles drawer updates.
-      const drawer = document.getElementById("detail-drawer");
-      if (drawer && drawer.contains(active)) {
-        return null;
-      }
+      const container = active.closest("#detail-drawer, .card[id]");
       const attrs = {};
       let hasAttrs = false;
       for (const name of FOCUS_DATA_ATTRS) {
@@ -4328,6 +4406,7 @@
       }
       const info = {
         id: active.id || null,
+        containerId: container ? container.id : null,
         attrs: hasAttrs ? attrs : null,
         selectionStart: null,
         selectionEnd: null,
@@ -4358,7 +4437,8 @@
           .map(([k, v]) => "[" + k + '="' + escapeAttrValue(v) + '"]')
           .join("");
         if (selector) {
-          try { nextEl = document.querySelector(selector); } catch (_) {}
+          const scope = saved.containerId ? document.getElementById(saved.containerId) : document;
+          try { nextEl = scope.querySelector(selector); } catch (_) {}
         }
       }
       if (!nextEl || nextEl.disabled) return;
@@ -4417,7 +4497,7 @@
       if (!state.drawerOpen || !state.drawerTarget) return;
       const target = state.drawerTarget;
       if (target.kind === "rule") {
-        if (INDEX.rulesById.has(target.id)) openRuleDrawer(target.id);
+        if (INDEX.rulesById.has(target.id)) openRuleDrawer(target.id, target.key);
         else closeDrawer();
         return;
       }
@@ -4807,7 +4887,7 @@
       }
 
       if (action === "open-rule") {
-        openRuleDrawer(target.getAttribute("data-rule-id"));
+        openRuleDrawer(target.getAttribute("data-rule-id"), target.getAttribute("data-rule-key"));
         return;
       }
 

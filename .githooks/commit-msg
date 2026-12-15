@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+HOOK_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+CODE_ROOT=$(cd -- "$HOOK_DIR/.." && pwd -P)
 REPO_ROOT=$(git rev-parse --show-toplevel)
-exec python3 "$REPO_ROOT/scripts/secret-guard.py" --repo "$REPO_ROOT" --commit-msg < "$1"
+exec python3 "$CODE_ROOT/scripts/secret-guard.py" --repo "$REPO_ROOT" --commit-msg < "$1"
