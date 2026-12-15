@@ -95,6 +95,21 @@ open dashboard/demo.html
 
 **目前仅支持 Mac。** 后台同步使用 macOS 的 `launchd`，桌面提醒使用 `osascript`。本地双副本同步验证环境为 macOS 27.2.1、Python 3.11.2、Git 2.52.0；尚未确定最低 macOS 版本。Linux 和 Windows 暂不支持。
 
+<a id="agent-install"></a>
+
+### 快捷方式：交给你的 Agent 安装
+
+如果你已经在使用 Antigravity、Codex、Pi、omp 或 OpenCode，不必自己逐条敲命令，可以直接把下面这段提示词发给 Agent，让它一步步帮你完成本地安装与客户端接入：
+
+> 请按 `https://github.com/brownieexiaoo/omni-mem` 的 README「快速上手」帮我在这台 Mac 完成 omni-mem 本地安装与接入：
+> 1. 先检查本机 `python3`（≥ 3.9）、`git`（≥ 2.28）以及 `~/omni-mem`、`~/.omni-mem` 是否已存在；若已存在请先停止并汇报，不要覆盖已有内容。
+> 2. 按「第一步」将公开模板干净导出到 `~/omni-mem`（不继承公开仓库历史与远端、跳过演示视频）并建立 `~/.omni-mem` 软链。
+> 3. 检测本机已安装的客户端（Antigravity / Codex / Pi / omp / OpenCode），在改动任何已有全局 `AGENTS.md`、Skill 或可选 `omni-mem-mcp` 配置前，先备份原文件并列出变更清单，等我确认后再执行接入。
+> 4. 完成后运行 `python3 ~/.omni-mem/scripts/weekly-check.py --dry-run` 验收，并引导我初始化 `profile.md` 和 `ledger.md`。
+> **全程严禁读取或存储 `.env`、密钥、令牌或认证状态；本次仅做本地安装，暂不关联远端仓库，也不开启自动同步。**
+
+本地装好后如需多台 Mac 同步，再接着用[交给 Agent 配置多设备同步](docs/multi-device-sync.md#agent-setup)；如果你更习惯手动执行，直接按下面三步操作。
+
 <a id="local-setup"></a>
 
 ### 第一步：建立独立的本地记忆库
