@@ -115,7 +115,7 @@ python3 scripts/bootstrap.py --code-root . --vault ~/.omni-mem --init-vault
 ```
 
 - 如需将私有记忆库实体放在其他目录（例如 `~/omni-mem-vault`），先将其指向或直接把 `--vault ~/omni-mem-vault` 传给 `bootstrap.py`，由其建立 `~/.omni-mem` 统一入口；如已有现成的私有记忆库，省略 `--init-vault` 即可直接接入而不覆盖已有文件。
-- 如果想用 Git 管理私有记忆库（做历史回退或私有备份），先执行 `git -C ~/.omni-mem init`（模板已自带 `.gitignore` 忽略 `telemetry/` 与敏感文件），再重跑一次 `bootstrap.py`（无需 `--init-vault`）即可自动为私库挂上仓外 `.githooks/` 安全钩子。
+- 如果想用 Git 管理私有记忆库（做历史回退或私有备份），先执行 `git -C ~/.omni-mem init` 再重跑一次 `bootstrap.py`（无需 `--init-vault`）即可自动为私库挂上仓外 `.githooks/` 安全钩子；通过 `--init-vault` 新建的私库已自带 `.gitignore`，**若是接入已有私库（省略了 `--init-vault`），请先将 [`templates/vault/.gitignore`](templates/vault/.gitignore) 复制或合并到 `~/.omni-mem/.gitignore` 再执行 `git add`**，以免把本机 `telemetry/` 或敏感文件纳入暂存区被钩子拦截。
 - 随时可安全回滚接入配置（仅撤回 `bootstrap.py` 创建的软链与客户端配置，**不会删除**你的私有记忆库文件）：
 
 ```bash
