@@ -1,17 +1,25 @@
 # omni-mem
 
+让同一台电脑上的多个 Coding Agent 共用一份本地 Markdown 记忆，换个工具也能接着上次的进度做。
+
 **支持 macOS / Linux** · Python 3.9+ · Git 2.28+
 
 [本地快速上手](#local-setup) · [在线看板](https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html)
 
-当你同时使用 **Antigravity、Codex、Pi、omp、OpenCode** 等多个 Coding Agent 时，最常见的问题是上下文割裂：换一个工具就要重新交代项目路径、当前进度、个人协作偏好和之前踩过的坑；而各家自带的原生记忆彼此不互通，还容易悄悄塞满上下文或写入低价值噪音。
+<p align="center">
+  <img src="assets/readme/01-agent-handoff.webp" width="760" alt="Codex 标出未完成的任务，OpenCode 从同一本工作簿接手。">
+</p>
 
-**omni-mem** 是一套本地优先、基于标准 Markdown 的跨 Agent 个人记忆与工作底座：
+## 为什么需要 omni-mem？
+
+在 **Antigravity、Codex、Pi、omp、OpenCode** 之间切换时，各工具的原生记忆彼此不通。项目在哪、做到哪一步、之前踩过什么坑，你往往得重新交代一遍。omni-mem 让 Agent 按需查阅这些信息，不必把整段对话塞进上下文。
 
 - **纯标准 Markdown，零软件绑定**：不使用 Obsidian 双链或专有语法，也不依赖数据库或云服务；任意编辑器、终端和 Agent 都能直接读写。
 - **代码与记忆彻底分离，单机多 Agent 共用一份记忆**：公开代码仓（`omni-mem`，入口 `~/.local/share/omni-mem`）与纯 Markdown 私有记忆库（推荐目录 `omni-mem-vault`，入口 `~/.omni-mem`）解耦；同一台 macOS / Linux 上的主力 Agent 共用 `~/.omni-mem/AGENTS.md` 与同一个操作 Skill，项目文件与产出留在原目录，升级代码不触碰个人记忆。
 - **无需安装第三方 Python 包**：配套的周体检预检脚本、本地只读 stdio MCP 服务和静态观测看板全部基于 Python 3 标准库实现。
-- **人工把关与软遗忘**：日常经写入门禁缓冲到收件箱；正式画像与手册的增删改必须由你逐条确认；长期未命中的规则移入冷库，绝不硬删。
+- **人工把关与软遗忘**：日常只把有用的变化记入收件箱。正式画像与手册的增删改须由你逐条确认；长期未命中的规则经你批准后归档，不硬删。
+
+<img src="assets/readme/before-after.webp" width="100%" alt="接入前，五个 Agent 的上下文各自独立；接入后，它们通过同一个 AGENTS.md 入口按需读取偏好、项目进度和手册。">
 
 ---
 
@@ -34,11 +42,11 @@ open dashboard/demo.html
 
 ## 核心工作流与架构
 
-![omni-mem 整体架构](docs/omni-mem-v2-architecture.png)
-
-![omni-mem 三条运转闭环](docs/omni-mem-v2-loops.png)
-
 ### 1. 开工：三步按需加载
+
+<p align="center">
+  <img src="assets/readme/02-on-demand.webp" width="560" alt="小黑从整面书架中只抽出当前任务需要的一页。">
+</p>
 
 `AGENTS.md` 严控在 **≤ 3 KB 且 ≤ 80 行**，只做路由，不堆正文：
 
@@ -47,6 +55,10 @@ open dashboard/demo.html
 3. **最多加载 1 本手册**：确定当前任务后，按需从 `playbooks/` 读取 1 本相关手册；没有则跳过。接入本地 `omni-mem-mcp` 后，优先通过 MCP 工具按需读取。
 
 ### 2. 收工：四信号写入门禁
+
+<p align="center">
+  <img src="assets/readme/03-memory-gate.webp" width="560" alt="从大量对话中筛出值得记入收件箱的变化。">
+</p>
 
 不是每次对话都记账。只有出现以下四类信号之一时，才向 `inbox.md` 追加 **1 条** 结构化记录（连同缩进补充最多 5 行），并附上本次命中的规则 ID（无则记 `无`）：
 
@@ -58,6 +70,10 @@ open dashboard/demo.html
 四类信号都没有时直接跳过，不写收件箱、不动台账；新增项目行前必须先询问你。
 
 ### 3. 周体检、压缩阈值与软遗忘
+
+<p align="center">
+  <img src="assets/readme/08-weekly-checkup.webp" width="560" alt="小黑用听诊器检查塞满纸条的记忆簿，看看哪些记录需要整理。">
+</p>
 
 定期通过 `omni-mem` Skill 执行周体检（可配合 `scripts/weekly-check.py` 预检），对照以下阈值做压缩与清理：
 
@@ -71,13 +87,15 @@ open dashboard/demo.html
 - **软遗忘机制**：每条正式规则带有 `[生效:YYYY-MM-DD | 活跃:YYYY-MM-DD]` 标签。连续 **60–90 天** 未命中的规则进入「待遗忘」候选；`profile.md` 中的身份事实、`SEC-XX` 硬红线以及标记 `[常驻]` 的规则永不衰减。
 - **人工审批门禁**：周体检提案统一写入 `weekly/YYYY-MM-DD.md`，按「待晋升」「待压缩」「待遗忘」三张表列出候选与结论列。只有经过你逐条明确批准，Agent 才会修改 `profile.md`、`playbooks/`、刷新活跃日期或归档至 `archive/`（退役规则保留在 `archive/retired-rules.md`，永不硬删）。
 
+[查看完整架构图与三条运转闭环](docs/architecture.md#整体架构)
+
 ---
 
 ## 快速上手
 
 **环境要求与平台支持**：需要 **Python 3.9+**（零第三方依赖）与 **Git 2.28+**，完整支持 **macOS 与 Linux**（Windows 暂不支持）。其中核心脚本、本地只读 MCP、静态看板、`bootstrap.py`、`doctor.py` 和 `weekly-check.py --dry-run` 均跨 macOS / Linux 运行；仅周体检的桌面弹窗提醒（`osascript`）与 `launchd` 定时任务模板为 macOS 专属。
 
-omni-mem 采用**代码与数据分离**架构：
+<img src="assets/readme/storage.webp" width="100%" alt="升级只更新公开代码仓。私有记忆库独立存放，台账按路径指向项目原目录，代码和产出留在原处。">
 
 - **公开代码仓（`omni-mem`）**：存放脚本、Skill、看板与模板，接入后由 `~/.local/share/omni-mem` 统一指向。
 - **私有记忆库（推荐目录 `omni-mem-vault`，入口 `~/.omni-mem`）**：只存放你的纯 Markdown 记忆文件与冷库，与代码仓完全独立。
@@ -134,6 +152,10 @@ python3 scripts/weekly-check.py --dry-run
 <a id="profile"></a>
 
 ### 第二步：初始化 `~/.omni-mem/profile.md` 与 `~/.omni-mem/ledger.md`
+
+<p align="center">
+  <img src="assets/readme/12-project-ledger.webp" width="560" alt="小黑用图钉标出上次停下的位置，项目台账记录路径、进度和下一步。">
+</p>
 
 1. 编辑 `~/.omni-mem/profile.md`：按需填写「基本信息」中的角色、协作方式、语言与时区；跨任务协作偏好（`PREF-XX`）可从空起步，后续经周体检逐步沉淀；保留跨项目硬红线 `SEC-01`。
 2. 编辑 `~/.omni-mem/ledger.md`：登记你当前活跃的项目路径、项目内入口、当前状态与下一步。
@@ -271,6 +293,7 @@ omni-mem/
 │   └── demo.html                    # 基于 demo/vault/ 预构建的离线演示看板
 ├── demo/
 │   └── vault/                       # 30 天脱敏合成演示库（零真实个人隐私）
+├── assets/readme/                   # README 手绘插画与技术图表（WebP）
 └── docs/
     ├── architecture.md              # 完整架构设计与锁定契约（v2.1）
     ├── dashboard-concept.md         # 监控看板企划、视觉纪律与遥测观测边界
@@ -301,6 +324,10 @@ omni-mem/
 ---
 
 ## 安全与隐私红线
+
+<p align="center">
+  <img src="assets/readme/13-sensitive-data.webp" width="560" alt="小黑把钥匙拦在记忆簿外，提醒你不要记录敏感信息。">
+</p>
 
 - **硬红线 `SEC-01`**：绝不读取或存储 `.env`、`.env.*`、API 密钥、令牌、密码或认证状态，也不得将其写入收件箱、提案、归档、遥测或备份；任何项目级规则都不能覆盖这条限制。[`scripts/omni_mem_core.py`](scripts/omni_mem_core.py) 在代码层同样拦截敏感文件名、密钥后缀及穿越敏感路径的软链接。
 - **真实库务必私有**：请将日常使用的 `~/.omni-mem/` 保留在本地，切勿将包含真实路径、项目记录或个人偏好的记忆库提交到公开仓库。

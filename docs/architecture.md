@@ -167,5 +167,11 @@ omni-mem 采用**代码仓、纯 Markdown 记忆库、本地缓存**三层解耦
 ## 附图与关联文档
 
 - 监控看板企划：[dashboard-concept.md](./dashboard-concept.md)
-- 整体架构图：[omni-mem-v2-architecture.png](./omni-mem-v2-architecture.png)
-- 三条运转闭环：[omni-mem-v2-loops.png](./omni-mem-v2-loops.png)
+
+### 整体架构
+
+![五个 Agent 通过统一入口访问本地记忆库，按需定位项目并使用只读服务](./omni-mem-v2-architecture.png)
+
+### 三条运转闭环
+
+![日常读写、周体检与规则维护之间的关系](./omni-mem-v2-loops.png)
