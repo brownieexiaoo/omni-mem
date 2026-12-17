@@ -354,6 +354,23 @@ omni-mem/
 
 ---
 
+## 致谢 / Acknowledgements
+
+感谢以下开源 Skill 的作者，让 omni-mem 的设计理念能够以更直观、有趣的方式呈现。
+
+- **手绘插画** · [Ian Xiaohei Illustrations](https://github.com/helloianneo/ian-xiaohei-illustrations) by [Ian](https://github.com/helloianneo)<br>
+  README 中的小黑系列插画，采用了 Ian 独特的手绘视觉风格。
+
+- **技术图表** · [Diagram Design](https://github.com/cathrynlavery/diagram-design) by [Cathryn Lavery](https://github.com/cathrynlavery)<br>
+  用于绘制架构对比图、工作流程图等技术图表。
+
+- **项目宣传视频** · [Video Shotcraft](https://github.com/Vincentwei1021/video-shotcraft) by [Vincentwei1021](https://github.com/Vincentwei1021)<br>
+  用于项目介绍短片的制作与音乐节拍同步。
+
+感谢每一位愿意将自己的创作方法开源、分享给社区的作者。
+
+---
+
 ## 许可证
 
 本项目采用 [MIT License](LICENSE) 开源。
