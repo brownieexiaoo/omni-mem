@@ -25,9 +25,9 @@
 
 ## 演示与在线看板
 
-https://github.com/user-attachments/assets/f269aa51-6c89-4716-829b-053b9b3d63e9
+https://github.com/user-attachments/assets/14fc8a54-7e95-4f79-902c-a1c16c297d81
 
-> 58 秒项目概览短片（1080p 有声）· [原片在公开仓库中](https://github.com/brownieexiaoo/omni-mem/blob/HEAD/docs/omni-mem-promo.mp4)。
+> 51 秒项目概览短片（1080p 有声）· [原片在公开仓库中](docs/omni-mem-promo.mp4)。
 
 - **在线体验只读看板**：[https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html](https://brownieexiaoo.github.io/omni-mem/dashboard/demo.html)（基于脱敏的 30 天合成库 [`demo/vault/`](demo/vault/) 构建，纯前端零后端请求）
 - **离线本地打开**：仓库内置同一份单文件 HTML [`dashboard/demo.html`](dashboard/demo.html)（GitHub 文件页仅展示源码，克隆后可直接在本地浏览器打开）：
@@ -297,7 +297,7 @@ omni-mem/
 └── docs/
     ├── architecture.md              # 完整架构设计与锁定契约（v2.1）
     ├── dashboard-concept.md         # 监控看板企划、视觉纪律与遥测观测边界
-    ├── omni-mem-promo.mp4           # 58 秒项目概览宣传短片（1080p 有声）
+    ├── omni-mem-promo.mp4           # 51 秒项目概览宣传短片（1080p 有声）
     ├── omni-mem-promo-poster.png    # 宣传短片封面图
     ├── omni-mem-v2-architecture.png # 整体架构图
     └── omni-mem-v2-loops.png        # 三条运转闭环图
